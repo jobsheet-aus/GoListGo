@@ -1037,8 +1037,7 @@ private fun GoListGoApp(
         FocusRequester()
     }
     var deleteListId by remember { mutableStateOf<String?>(null) }
-    var makingOnlineListId by remember { mutableStateOf<String?>(null) }
-    var sharingListId by remember { mutableStateOf<String?>(null) }
+    val sharingController = remember { SharingController() }
     var sharedListInfo by remember {
         mutableStateOf<SharedListInfo?>(null)
     }
@@ -1048,8 +1047,6 @@ private fun GoListGoApp(
     var sharedListInfoError by remember {
         mutableStateOf<String?>(null)
     }
-    var invitationEmail by remember { mutableStateOf("") }
-    var sendingInvitation by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -1116,11 +1113,11 @@ private fun GoListGoApp(
     }
 
     fun openSharedListInfo(listId: String) {
-        sharingListId = listId
+        sharingController.open(listId)
     }
 
-    LaunchedEffect(sharingListId, authState.userId) {
-        val listId = sharingListId
+    LaunchedEffect(sharingController.listId, authState.userId) {
+        val listId = sharingController.listId
         sharedListInfo = null
         sharedListInfoError = null
         sharedListInfoLoading = false
@@ -1149,16 +1146,16 @@ private fun GoListGoApp(
         coroutineScope.launch {
             try {
                 val result = sharingRepository.loadSharedListInfo(listId)
-                if (sharingListId == listId) sharedListInfo = result
+                if (sharingController.listId == listId) sharedListInfo = result
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
                 Log.e("GoListGoSharing", "Could not refresh sharing details", exception)
-                if (sharingListId == listId) {
+                if (sharingController.listId == listId) {
                     sharedListInfoError = "Could not load sharing details"
                 }
             } finally {
-                if (sharingListId == listId) sharedListInfoLoading = false
+                if (sharingController.listId == listId) sharedListInfoLoading = false
             }
         }
     }
@@ -1640,7 +1637,7 @@ private fun GoListGoApp(
         list: ListEntity,
         listItems: List<ItemEntity>
     ) {
-        makingOnlineListId = list.id
+        sharingController.makingOnlineListId = list.id
 
         try {
             Log.i(
@@ -1726,18 +1723,15 @@ private fun GoListGoApp(
 
             throw exception
         } finally {
-            makingOnlineListId = null
+            sharingController.makingOnlineListId = null
         }
     }
 
-    BackHandler(enabled = sharingListId != null) {
-        if (!sendingInvitation && makingOnlineListId == null) {
-            sharingListId = null
-            invitationEmail = ""
-        }
+    BackHandler(enabled = sharingController.listId != null) {
+        sharingController.close()
     }
 
-    BackHandler(enabled = !showListSelector && sharingListId == null) {
+    BackHandler(enabled = !showListSelector && sharingController.listId == null) {
         if (editingOpenListNameId != null) {
             editingOpenListNameId = null
         } else {
@@ -3452,7 +3446,7 @@ private fun GoListGoApp(
                                 text = { Text("Share list", fontSize = 16.sp) },
                                 onClick = {
                                     openListMenuId = null
-                                    sharingListId = currentList.id
+                                    openSharedListInfo(currentList.id)
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -3724,7 +3718,7 @@ private fun GoListGoApp(
                                         text = { Text("Share list", fontSize = 16.sp) },
                                         onClick = {
                                             openListMenuId = null
-                                            sharingListId = list.id
+                                            openSharedListInfo(list.id)
                                         },
                                         leadingIcon = {
                                     Icon(
@@ -4022,306 +4016,72 @@ private fun GoListGoApp(
         }
     }
 
-        sharingListId?.let { listId ->
+        sharingController.listId?.let { listId ->
             val list = lists.firstOrNull { it.id == listId }
             if (list != null) {
                 val isLocal = list.onlineState == "LOCAL"
-                val isOwner = isLocal || list.onlineState == "ONLINE_OWNER"
-                val busy = sendingInvitation || makingOnlineListId != null
                 val info = sharedListInfo
-                val email = invitationEmail.trim().lowercase()
-                val duplicateMember = info?.members?.any {
-                    it.email?.trim()?.equals(email, ignoreCase = true) == true
-                } == true
-                val duplicatePending = info?.pendingInvitations?.any {
-                    it.invitedEmail.trim().equals(email, ignoreCase = true)
-                } == true
-                val duplicateSelf = authState.email?.trim()
-                    ?.equals(email, ignoreCase = true) == true
-                val duplicateError = when {
-                    email.isEmpty() -> null
-                    duplicateSelf -> "You cannot invite yourself"
-                    duplicateMember -> "This user already has access"
-                    duplicatePending -> "An invitation is already pending"
-                    else -> null
-                }
-
-                val shareActivity = context as? Activity
-                DisposableEffect(shareActivity) {
-                    shareActivity?.let { activity ->
-                        WindowInsetsControllerCompat(
-                            activity.window, activity.window.decorView
-                        ).isAppearanceLightStatusBars = true
-                    }
-                    onDispose {
-                        shareActivity?.let { activity ->
-                            WindowInsetsControllerCompat(
-                                activity.window, activity.window.decorView
-                            ).isAppearanceLightStatusBars = false
-                        }
-                    }
-                }
-                val invitationActionRequester = remember { BringIntoViewRequester() }
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
-                            .imePadding()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            androidx.compose.material3.IconButton(
-                                enabled = !busy,
-                                onClick = {
-                                    sharingListId = null
-                                    invitationEmail = ""
-                                }
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_share_back),
-                                    contentDescription = "Back",
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    list.name,
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "Share this list",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        HorizontalDivider()
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .padding(20.dp)
-                        ) {
-                            if (!isLocal) Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.padding(bottom = 12.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(
-                                        if (isLocal) R.drawable.ic_share_device
-                                        else R.drawable.ic_share_cloud
-                                    ),
-                                    contentDescription = null,
-                                    tint = if (isLocal)
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    else MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    if (isLocal) "On this device"
-                                    else "Available online",
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (isLocal) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_share_device),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text("Not shared yet", fontWeight = FontWeight.SemiBold)
-                                }
-                            } else {
-                                Text("People with access", fontWeight = FontWeight.SemiBold)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            when {
-                                !authState.isSignedIn -> Text("Sign in to share this list")
-                                isLocal -> Text(
-                                    "Invite someone to use this list with you",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                sharedListInfoLoading && info == null -> Text("Loading members")
-                                sharedListInfoError != null -> {
-                                    Text(sharedListInfoError ?: "Could not load sharing details")
-                                    TextButton(onClick = { reloadSharingInfo(list.id) }) {
-                                        Text("Retry")
-                                    }
-                                }
-                                info != null -> {
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 6.dp)
-                                    ) {
-                                        info.members.forEach { member ->
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .border(
-                                                        width = 1.dp,
-                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                                        shape = RoundedCornerShape(14.dp)
-                                                    )
-                                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                                    ) {
-                                                        Text(
-                                                            member.displayName,
-                                                            fontWeight = FontWeight.Medium
-                                                        )
-                                                        Text(
-                                                            if (member.role == "owner") "Owner" else "Member",
-                                                            fontSize = 11.sp,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                    member.email?.let { memberEmail ->
-                                                        Text(
-                                                            memberEmail,
-                                                            fontSize = 13.sp,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if (isOwner && info != null && info.pendingInvitations.isNotEmpty()) {
-                                Spacer(Modifier.height(20.dp))
-                                Text("Pending invitations", fontWeight = FontWeight.SemiBold)
-                                info.pendingInvitations.forEach { pending ->
-                                    Text(
-                                        pending.invitedEmail,
-                                        modifier = Modifier.padding(vertical = 6.dp)
+                SharingScreen(
+                    list = list,
+                    authState = authState,
+                    busy = sharingController.busy,
+                    info = info,
+                    sharedListInfoLoading = sharedListInfoLoading,
+                    sharedListInfoError = sharedListInfoError,
+                    invitationEmail = sharingController.invitationEmail,
+                    onEmailChange = { sharingController.invitationEmail = it },
+                    onClose = sharingController::close,
+                    onReload = { reloadSharingInfo(list.id) },
+                    onSendInvitation = sendInvitation@{
+                        if (sharingController.sendingInvitation) return@sendInvitation
+                        val targetEmail = sharingController.invitationEmail.trim().lowercase()
+                        // Re-check the current state on tap before any network call.
+                        if (targetEmail.isBlank() ||
+                            info?.pendingInvitations?.any {
+                                it.invitedEmail.equals(targetEmail, true)
+                            } == true ||
+                            info?.members?.any {
+                                it.email?.equals(targetEmail, true) == true
+                            } == true ||
+                            authState.email?.equals(targetEmail, true) == true
+                        ) return@sendInvitation
+                        sharingController.sendingInvitation = true
+                        coroutineScope.launch {
+                            try {
+                                if (isLocal) {
+                                    makeListAvailableOnline(
+                                        list,
+                                        itemsByList[list.id]?.toList()
+                                            ?: emptyList()
                                     )
                                 }
-                            }
-                            if (isOwner && authState.isSignedIn) {
-                                Spacer(Modifier.height(if (isLocal) 14.dp else 24.dp))
-                                HorizontalDivider()
-                                Spacer(Modifier.height(if (isLocal) 12.dp else 20.dp))
-                                Text("Invite someone", fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.height(8.dp))
-                                OutlinedTextField(
-                                    value = invitationEmail,
-                                    onValueChange = { invitationEmail = it },
-                                    label = { Text("Email address") },
-                                    singleLine = true,
-                                    enabled = !busy,
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Email,
-                                        imeAction = ImeAction.Done
-                                    ),
-                                    isError = duplicateError != null,
-                                    supportingText = {
-                                        if (duplicateError != null) Text(duplicateError)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .onFocusChanged { focus ->
-                                            if (focus.isFocused) {
-                                                coroutineScope.launch {
-                                                    delay(350)
-                                                    invitationActionRequester.bringIntoView()
-                                                }
-                                            }
-                                        }
+                                invitationRepository.sendInvitation(
+                                    listId = list.id,
+                                    email = targetEmail
                                 )
-                                Spacer(Modifier.height(8.dp))
-                                if (authState.isSignedIn && isOwner) {
-                                    Button(
-                                        modifier = Modifier
-                                            .align(Alignment.End)
-                                            .bringIntoViewRequester(invitationActionRequester),
-                                        enabled = !busy && email.isNotBlank() &&
-                                            email.contains('@') &&
-                                            email.substringAfter('@').contains('.') &&
-                                            duplicateError == null &&
-                                            (isLocal || (!sharedListInfoLoading &&
-                                                sharedListInfoError == null && info != null)),
-                                        onClick = {
-                                            if (sendingInvitation) return@Button
-                                            val targetEmail = invitationEmail.trim().lowercase()
-                                            // Re-check the current state on tap before any network call.
-                                            if (targetEmail.isBlank() ||
-                                                info?.pendingInvitations?.any {
-                                                    it.invitedEmail.equals(targetEmail, true)
-                                                } == true ||
-                                                info?.members?.any {
-                                                    it.email?.equals(targetEmail, true) == true
-                                                } == true ||
-                                                authState.email?.equals(targetEmail, true) == true
-                                            ) return@Button
-                                            sendingInvitation = true
-                                            coroutineScope.launch {
-                                                try {
-                                                    if (isLocal) {
-                                                        makeListAvailableOnline(
-                                                            list,
-                                                            itemsByList[list.id]?.toList()
-                                                                ?: emptyList()
-                                                        )
-                                                    }
-                                                    invitationRepository.sendInvitation(
-                                                        listId = list.id,
-                                                        email = targetEmail
-                                                    )
-                                                    invitationEmail = ""
-                                                    Toast.makeText(
-                                                        context, "Invitation sent", Toast.LENGTH_SHORT
-                                                    ).show()
-                                                } catch (exception: CancellationException) {
-                                                    throw exception
-                                                } catch (exception: Exception) {
-                                                    Log.e(
-                                                        "GoListGoSharing",
-                                                        "Could not send invitation", exception
-                                                    )
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Could not send invitation. Check sharing details",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                } finally {
-                                                    sendingInvitation = false
-                                                    reloadSharingInfo(list.id)
-                                                }
-                                            }
-                                        }
-                                    ) { Text(if (busy) "Sending" else "Send invitation") }
-                                }
+                                sharingController.invitationEmail = ""
+                                Toast.makeText(
+                                    context, "Invitation sent", Toast.LENGTH_SHORT
+                                ).show()
+                            } catch (exception: CancellationException) {
+                                throw exception
+                            } catch (exception: Exception) {
+                                Log.e(
+                                    "GoListGoSharing",
+                                    "Could not send invitation", exception
+                                )
+                                Toast.makeText(
+                                    context,
+                                    "Could not send invitation. Check sharing details",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } finally {
+                                sharingController.sendingInvitation = false
+                                reloadSharingInfo(list.id)
                             }
                         }
                     }
-                }
+                )
             }
         }
 
