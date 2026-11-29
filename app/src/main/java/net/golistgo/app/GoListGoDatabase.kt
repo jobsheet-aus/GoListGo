@@ -1,0 +1,17 @@
+package net.golistgo.app
+
+import androidx.room3.Database
+import androidx.room3.RoomDatabase
+
+@Database(
+    entities = [
+        ListEntity::class,
+        ItemEntity::class,
+        ListAccountEntity::class,
+        PendingReorderEntity::class
+    ],
+    version = 8
+)
+abstract class GoListGoDatabase : RoomDatabase() {
+    abstract fun dao(): GoListGoDao
+}

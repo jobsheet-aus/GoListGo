@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SimpleList"
+rootProject.name = "GoListGo"
 include(":app")

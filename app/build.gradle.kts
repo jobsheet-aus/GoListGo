@@ -9,15 +9,8 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
-val signingProperties = Properties()
-val signingPropertiesFile = rootProject.file("signing.properties")
-
-if (signingPropertiesFile.exists()) {
-    signingPropertiesFile.inputStream().use(signingProperties::load)
-}
-
 android {
-    namespace = "au.com.jobsheet.jsimplelist"
+    namespace = "net.golistgo.app"
     compileSdk {
         version = release(36) {
             minorApiLevel = 1
@@ -25,7 +18,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "au.com.jobsheet.jsimplelist"
+        applicationId = "net.golistgo.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 9
@@ -56,24 +49,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    signingConfigs {
-        create("release") {
-            if (signingPropertiesFile.exists()) {
-                storeFile = rootProject.file(signingProperties.getProperty("storeFile"))
-                storePassword = signingProperties.getProperty("storePassword")
-                keyAlias = signingProperties.getProperty("keyAlias")
-                keyPassword = signingProperties.getProperty("keyPassword")
-            }
-        }
-    }
 
     buildTypes {
-        debug {
-            applicationIdSuffix = ".debug"
-        }
 
         release {
-            signingConfig = signingConfigs.getByName("release")
+
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

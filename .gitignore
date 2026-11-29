@@ -45,3 +45,7 @@ __pycache__/
 /artwork/avatars/svg_normalized/
 /artwork/avatars/svg/index.html
 /tools/vtracer/
+
+# Locally generated Android release artefacts and tools
+/dist/android/
+/tools/android/bundletool.jar
