@@ -1,12 +1,6 @@
 package net.golistgo.app
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,11 +25,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
@@ -92,23 +83,6 @@ fun AuthDialog(
     var displayNameEdit by remember {
         mutableStateOf(TextFieldValue(""))
     }
-    var editingAvatar by remember {
-        mutableStateOf(false)
-    }
-    var selectedAvatarIcon by remember {
-        mutableStateOf("person")
-    }
-    var selectedAvatarColour by remember {
-        mutableStateOf("blue")
-    }
-
-    LaunchedEffect(editingDisplayName) {
-        if (editingDisplayName) {
-            displayNameFocusRequester.requestFocus()
-            keyboardController?.show()
-        }
-    }
-
     LaunchedEffect(
         authState.initialized,
         authState.userId
@@ -128,10 +102,6 @@ fun AuthDialog(
             try {
                 profile = profileRepository.loadOrCreateMyProfile()
                 displayName = profile?.displayName ?: ""
-                selectedAvatarIcon =
-                    profile?.avatarIcon ?: "person"
-                selectedAvatarColour =
-                    profile?.avatarColour ?: "blue"
                 profileLoaded = true
             } catch (error: Exception) {
                 message =
@@ -212,15 +182,6 @@ fun AuthDialog(
                         Row(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ProfileAvatar(
-                                avatarIcon = profile!!.avatarIcon,
-                                avatarColour = profile!!.avatarColour,
-                                size = 48.dp,
-                                contentDescription = "Profile avatar"
-                            )
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
                             Text(
                                 text = profile!!.displayName,
                                 style = MaterialTheme.typography.titleMedium,
@@ -297,16 +258,11 @@ fun AuthDialog(
                                                 )
                                         )
 
-                                    selectedAvatarIcon =
-                                        profile!!.avatarIcon
-                                    selectedAvatarColour =
-                                        profile!!.avatarColour
-                                    editingDisplayName = false
-                                    editingAvatar = true
+                                    editingDisplayName = true
                                     message = null
                                 }
                             ) {
-                                Text("Edit profile")
+                                Text("Edit display name")
                             }
                         }
                     }
@@ -505,254 +461,59 @@ fun AuthDialog(
         }
     )
 
-    if (editingAvatar && profile != null) {
+    if (editingDisplayName && profile != null) {
         AlertDialog(
-            onDismissRequest = {
-                if (!busy) {
-                    editingDisplayName = false
-                    editingAvatar = false
-                }
-            },
-            title = {
-                Text("Edit profile")
-            },
+            onDismissRequest = { if (!busy) editingDisplayName = false },
+            title = { Text("Edit display name") },
             text = {
-                Column(
-                    modifier = Modifier.verticalScroll(
-                        rememberScrollState()
-                    )
-                ) {
-                    if (editingDisplayName) {
-                        OutlinedTextField(
-                            value = displayNameEdit,
-                            onValueChange = { value ->
-                                if (value.text.length <= 50) {
-                                    displayNameEdit = value
-                                    message = null
-                                }
-                            },
-                            singleLine = true,
-                            enabled = !busy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(
-                                    displayNameFocusRequester
-                                )
-                        )
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .clickable {
-                                    editingDisplayName = true
-                                },
-                            verticalAlignment =
-                                Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = displayNameEdit.text,
-                                style =
-                                    MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            Icon(
-                                painter = painterResource(
-                                    R.drawable.ic_edit_pencil
-                                ),
-                                contentDescription = "Edit display name",
-                                tint =
-                                    MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                Column {
+                    LaunchedEffect(Unit) {
+                        displayNameFocusRequester.requestFocus()
+                        keyboardController?.show()
                     }
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    ProfileAvatar(
-                        avatarIcon = selectedAvatarIcon,
-                        avatarColour = selectedAvatarColour,
-                        size = 64.dp,
-                        contentDescription = "Avatar preview",
-                        modifier =
-                            Modifier.align(
-                                Alignment.CenterHorizontally
-                            )
+                    OutlinedTextField(
+                        value = displayNameEdit,
+                        onValueChange = { value ->
+                            if (value.text.length <= 50) {
+                                displayNameEdit = value
+                                message = null
+                            }
+                        },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().focusRequester(displayNameFocusRequester)
                     )
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    AvatarCatalog.icons
-                        .chunked(4)
-                        .forEach { iconRow ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement =
-                                    Arrangement.SpaceEvenly
-                            ) {
-                                iconRow.forEach { option ->
-                                    val selected =
-                                        option.id ==
-                                            selectedAvatarIcon
-
-                                    Box(
-                                        contentAlignment =
-                                            Alignment.Center,
-                                        modifier = Modifier
-                                            .size(50.dp)
-                                            .border(
-                                                width = 1.5.dp,
-                                                color =
-                                                    if (selected) {
-                                                        MaterialTheme
-                                                            .colorScheme
-                                                            .primary
-                                                    } else {
-                                                        Color.Transparent
-                                                    },
-                                                shape =
-                                                    MaterialTheme
-                                                        .shapes.small
-                                            )
-                                            .clickable {
-                                                selectedAvatarIcon =
-                                                    option.id
-                                            }
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(
-                                                option.drawableRes
-                                            ),
-                                            contentDescription =
-                                                option.label,
-                                            tint =
-                                                AvatarCatalog.colourFor(
-                                                    selectedAvatarColour
-                                                ),
-                                            modifier =
-                                                Modifier.size(32.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(
-                                modifier = Modifier.height(4.dp)
-                            )
-                        }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    AvatarCatalog.colours
-                        .chunked(4)
-                        .forEach { colourRow ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement =
-                                    Arrangement.SpaceEvenly
-                            ) {
-                                colourRow.forEach { option ->
-                                    val selected =
-                                        option.id ==
-                                            selectedAvatarColour
-
-                                    Box(
-                                        contentAlignment =
-                                            Alignment.Center,
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .border(
-                                                width = 2.dp,
-                                                color =
-                                                    if (selected) {
-                                                        MaterialTheme
-                                                            .colorScheme
-                                                            .primary
-                                                    } else {
-                                                        Color.Transparent
-                                                    },
-                                                shape = CircleShape
-                                            )
-                                            .clickable {
-                                                selectedAvatarColour =
-                                                    option.id
-                                            }
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                                .background(option.colour)
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(
-                                modifier = Modifier.height(6.dp)
-                            )
-                        }
-
-                    message?.let {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(it)
-                    }
+                    message?.let { Text(it) }
                 }
             },
             confirmButton = {
                 TextButton(
+                    enabled = !busy && displayNameEdit.text.trim().isNotEmpty(),
                     onClick = {
                         busy = true
                         message = null
-
                         coroutineScope.launch {
                             try {
-                                profile =
-                                    profileRepository.saveMyProfileIdentity(
-                                        displayName =
-                                            displayNameEdit.text,
-                                        avatarIcon =
-                                            selectedAvatarIcon,
-                                        avatarColour =
-                                            selectedAvatarColour
-                                    )
-
-                                displayName =
-                                    profile?.displayName
-                                        ?: displayName
-
+                                profile = profileRepository.saveMyDisplayName(displayNameEdit.text)
+                                displayName = profile?.displayName ?: displayName
                                 editingDisplayName = false
-                                editingAvatar = false
+                            } catch (error: kotlinx.coroutines.CancellationException) {
+                                throw error
                             } catch (error: Exception) {
-                                message = "Could not save profile"
+                                message = "Could not save display name"
                             } finally {
                                 busy = false
                             }
                         }
-                    },
-                    enabled =
-                        !busy &&
-                            displayNameEdit.text.trim().isNotEmpty()
-                ) {
-                    Text("Save")
-                }
+                    }
+                ) { Text("Save") }
             },
             dismissButton = {
                 TextButton(
-                    onClick = {
-                        editingDisplayName = false
-                        editingAvatar = false
-                    },
-                    enabled = !busy
-                ) {
-                    Text("Cancel")
-                }
+                    enabled = !busy,
+                    onClick = { editingDisplayName = false; message = null }
+                ) { Text("Cancel") }
             }
         )
     }
-
 }

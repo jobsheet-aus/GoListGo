@@ -12,8 +12,6 @@ import kotlinx.serialization.Serializable
 data class SharedListMember(
     val userId: String,
     val displayName: String,
-    val avatarIcon: String,
-    val avatarColour: String,
     val role: String,
     val email: String? = null
 )
@@ -127,12 +125,6 @@ class SharingRepository(
                         displayName =
                             profile?.displayName
                                 ?: "Unknown member",
-                        avatarIcon =
-                            profile?.avatarIcon
-                                ?: "person",
-                        avatarColour =
-                            profile?.avatarColour
-                                ?: "blue",
                         role = member.role,
                         email = ownerMemberEmails[member.userId]
                     )

@@ -2285,20 +2285,6 @@ private fun GoListGoApp(
                             verticalAlignment =
                                 Alignment.CenterVertically
                         ) {
-                            ProfileAvatar(
-                                avatarIcon =
-                                    invitation.inviterAvatarIcon,
-                                avatarColour =
-                                    invitation.inviterAvatarColour,
-                                size = 32.dp,
-                                contentDescription =
-                                    "${invitation.inviterDisplayName} avatar"
-                            )
-
-                            Spacer(
-                                modifier = Modifier.width(10.dp)
-                            )
-
                             Text(
                                 text = invitation.inviterDisplayName,
                                 fontWeight = FontWeight.Medium
@@ -4200,13 +4186,6 @@ private fun GoListGoApp(
                                                     )
                                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                                             ) {
-                                                ProfileAvatar(
-                                                    avatarIcon = member.avatarIcon,
-                                                    avatarColour = member.avatarColour,
-                                                    size = 36.dp,
-                                                    contentDescription = "${member.displayName} avatar"
-                                                )
-                                                Spacer(Modifier.width(12.dp))
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Row(
                                                         verticalAlignment = Alignment.CenterVertically,

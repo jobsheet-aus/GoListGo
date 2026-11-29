@@ -8,6 +8,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+@kotlinx.serialization.json.JsonIgnoreUnknownKeys
 @Serializable
 data class PendingInvitation(
     val id: String,
@@ -27,15 +29,7 @@ data class PendingInvitation(
     val listKind: String,
 
     @SerialName("inviter_display_name")
-    val inviterDisplayName: String,
-
-    @SerialName("inviter_avatar_icon")
-    val inviterAvatarIcon: String =
-        AvatarCatalog.DEFAULT_ICON_ID,
-
-    @SerialName("inviter_avatar_colour")
-    val inviterAvatarColour: String =
-        AvatarCatalog.DEFAULT_COLOUR_ID
+    val inviterDisplayName: String
 )
 
 class InvitationRepository(
