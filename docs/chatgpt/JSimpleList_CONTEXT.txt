@@ -610,6 +610,15 @@ Still planned:
 - Broader sharing/member controls, leave/remove semantics, authoritative foreground reconciliation and durable failed-write retry remain later sync work.
 
 Release optimisation / Google Play maintenance:
+- Google Play policy follow-up (recorded 29 November 2026; announcement 29 October 2026): verify current applicability and exact deadlines against official policy and Play Console before implementing or submitting declarations
+- [ ] Before 27 January 2027: inspect the actual release merged manifest (including dependency permissions) and target SDK; audit fine/coarse location, all-files access, contacts, SMS/call logs, accessibility and local-network access. Remove unnecessary permissions; use scoped platform alternatives and submit declarations only where required
+- [ ] Before February 2027 compliance deadline: measure release memory behaviour and DEX size; verify applicable code shrinking, optimisation and obfuscation requirements (including the reported 10 MB DEX applicability threshold); retain mapping/symbol artefacts and test release behaviour on a representative low-memory device
+- [ ] Before April 2027: verify applicability and exact deadline of zero-tap sign-in restoration requirements; assess Android Restore Credentials API and existing authentication/backup behaviour; implement and test secure device migration if required, including expired/revoked sessions and signed-out accounts
+- [ ] Before 25 August 2027 / API 37+ targeting: verify local-network permission policy, actual usage and whether a Play declaration is necessary; do not add permissions speculatively
+- [x] Account-level trader status declaration completed 29 November 2026; reassess if activities or distribution change
+- Policy references: https://support.google.com/googleplay/android-developer/table/12921780 ; https://support.google.com/googleplay/android-developer/answer/16909972 ; https://support.google.com/googleplay/android-developer/answer/17492799 ; https://support.google.com/googleplay/android-developer/answer/17594752
+- Verify existing R8/resource shrinking against applicable release metrics; preserve local-only use and local list data during device migration.
+- For sign-in restoration, verify account identity, session revocation and membership authority; never silently upload local-only lists or restore raw long-lived tokens through ordinary backups.
 - R8/resource shrinking is now enabled for release builds.
 - Before the 2.1 Play upload, build the final release AAB and repeat critical real-device checks for auth, Room, Supabase sync/sharing, notifications, account deletion and linked flows.
 - Retain and upload the release mapping/deobfuscation output and native debug symbols where Play expects them.
