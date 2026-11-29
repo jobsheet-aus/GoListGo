@@ -13,7 +13,11 @@ type CallbackState =
 
 function InviteAuthCallback() {
   const [state, setState] =
-    useState<CallbackState>('checking')
+    useState<CallbackState>(() =>
+      new URLSearchParams(window.location.hash.slice(1)).get('error')
+        ? 'error'
+        : 'checking'
+    )
   const [session, setSession] =
     useState<Session | null>(null)
 
@@ -22,7 +26,6 @@ function InviteAuthCallback() {
       new URLSearchParams(window.location.hash.slice(1))
 
     if (hashParams.get('error')) {
-      setState('error')
       return
     }
 
@@ -64,7 +67,7 @@ function InviteAuthCallback() {
   return (
     <main className="app-shell">
       <section className="auth-panel">
-        <h1>JSimpleList</h1>
+        <h1>GoListGo</h1>
 
         {state === 'checking' && (
           <p className="secondary">
