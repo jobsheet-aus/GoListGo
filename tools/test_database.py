@@ -34,6 +34,73 @@ CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, private boo
 GRANT USAGE ON SCHEMA realtime TO anon, authenticated, service_role;
 '''
 
+def test_concurrent_conversion():
+    """Prove the second conversion waits for the first and cannot overwrite it."""
+    import time
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+
+    owner, list_id, item, client = (str(uuid.uuid4()) for _ in range(4))
+    sql(DB, query=f"INSERT INTO auth.users(id,email) VALUES ('{owner}','{owner}@example.invalid')")
+    identity = f"SET ROLE authenticated; SET request.jwt.claims = '{{\"sub\":\"{owner}\"}}';"
+    payload = json.dumps([dict(id=item, description='Original', quantity=2,
+        completed=False, position=10, created_at='2026-01-01T00:00:00Z',
+        updated_at='2026-01-01T00:00:00Z')])
+    def request(name, items):
+        return (f"SELECT jsimplelist.create_online_list_atomic('{list_id}',"
+            f"'{name}','TODO',10,now(),now(),'{items}'::jsonb,'{client}');")
+    args = ['psql','-X','-w','-h',HOST,'-p',PORT,'-U','postgres','-d',DB,
+            '-v','ON_ERROR_STOP=1','-Atq']
+    tag = 'conversion_' + uuid.uuid4().hex
+    first = subprocess.Popen(args, env=ENV, stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, text=True, bufsize=1)
+    try:
+        first.stdin.write(identity + '\nBEGIN;\n' + request('Original', payload) + '\n')
+        first.stdin.flush()
+        # Bound the wait for the first response using a worker thread.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            line = pool.submit(first.stdout.readline)
+            try:
+                original = json.loads(line.result(timeout=20))
+                if original.get('conversion_created') is not True:
+                    raise RuntimeError('First conversion did not create list')
+                second_query = (f"SET application_name = '{tag}'; " + identity
+                    + request('Replacement', '[]'))
+                second = pool.submit(subprocess.run, args + ['-c',second_query],
+                    env=ENV, check=True, text=True, capture_output=True, timeout=35)
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    if second.done():
+                        raise RuntimeError('Second conversion did not wait for first transaction')
+                    waiting = sql(DB, query=f"SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name='{tag}' AND wait_event_type='Lock')", capture=True).strip()
+                    if waiting == 't':
+                        break
+                    time.sleep(0.1)
+                else:
+                    raise RuntimeError('Second conversion never reached lock wait')
+                first.stdin.write('COMMIT;\n\\q\n')
+                first.stdin.flush()
+                first.wait(timeout=10)
+                if first.returncode:
+                    raise RuntimeError('First conversion transaction failed')
+                retry = json.loads(second.result(timeout=20).stdout)
+                if (retry.get('conversion_created') is not False
+                    or retry['list']['name'] != 'Original'
+                    or [(i['id'], i['description'], i['quantity']) for i in retry['items']]
+                        != [(item, 'Original', 2)]):
+                    raise RuntimeError('Concurrent retry modified original list')
+                print('PASS: concurrent conversion', flush=True)
+            finally:
+                if first.poll() is None:
+                    first.kill()
+                    first.wait()
+    finally:
+        if first.poll() is None:
+            first.kill()
+            first.wait()
+        first.stdin.close()
+        first.stdout.close()
+
 def main():
     # Never run against the ordinary development server or an arbitrary PG target.
     path = sql('postgres', query='SHOW data_directory', capture=True).strip()
@@ -48,6 +115,7 @@ def main():
         for file in migrations + tests:
             print(f'Running {file.name}', flush=True)
             sql(DB, file=file)
+        test_concurrent_conversion()
         print('PASS: database migrations and regression tests')
     finally:
         sql('postgres', query=f'DROP DATABASE {DB}')
