@@ -7,7 +7,7 @@ import sys
 from PIL import Image
 
 
-ROOT = Path(r"D:\SimpleList")
+ROOT = Path(__file__).resolve().parents[1]
 
 PNG_DIR = ROOT / "artwork" / "avatars" / "png"
 MASK_DIR = ROOT / "artwork" / "avatars" / "mask"
