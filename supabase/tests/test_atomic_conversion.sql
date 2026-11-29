@@ -47,3 +47,154 @@ reset role;
 DO $$ begin
  if not exists(select 1 from jsimplelist.list_order_state s join conversion_fixture f on s.list_id=f.list_id where s.revision>0) then raise exception 'Order revision missing'; end if;
 end $$;
+-- Verify anonymous execution restrictions.
+DO $$
+BEGIN
+    IF has_function_privilege(
+        'anon',
+        'jsimplelist.create_online_list_atomic(uuid,text,text,integer,timestamptz,timestamptz,jsonb,uuid)',
+        'EXECUTE'
+    ) THEN
+        RAISE EXCEPTION 'Anonymous execution permitted';
+    END IF;
+END $$;
+
+-- Verify that deleted lists cannot be restored by conversion.
+UPDATE jsimplelist.lists
+SET deleted_at = now()
+WHERE id = (SELECT list_id FROM conversion_fixture);
+
+SET LOCAL ROLE authenticated;
+
+DO $$
+DECLARE
+    f record;
+    failed boolean := false;
+BEGIN
+    SELECT * INTO f FROM conversion_fixture;
+
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object('sub', f.owner_id)::text,
+        true
+    );
+
+    BEGIN
+        PERFORM jsimplelist.create_online_list_atomic(
+            f.list_id, 'Deleted list', 'TODO', 10,
+            now(), now(), '[]', f.client_id
+        );
+    EXCEPTION WHEN raise_exception THEN
+        failed := true;
+    END;
+
+    IF NOT failed THEN
+        RAISE EXCEPTION 'Deleted list conversion accepted';
+    END IF;
+
+    IF jsimplelist.get_list_sync_snapshot(f.list_id)->>'state'
+        IS DISTINCT FROM 'deleted' THEN
+        RAISE EXCEPTION 'Deleted list state modified';
+    END IF;
+
+    PERFORM set_config('request.jwt.claims', '{}', true);
+    failed := false;
+
+    BEGIN
+        PERFORM jsimplelist.create_online_list_atomic(
+            gen_random_uuid(), 'Unauthenticated list', 'TODO', 10,
+            now(), now(), '[]', f.client_id
+        );
+    EXCEPTION WHEN raise_exception THEN
+        failed := true;
+    END;
+
+    IF NOT failed THEN
+        RAISE EXCEPTION 'Missing identity accepted';
+    END IF;
+END $$;
+
+RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+
+DO $$
+DECLARE
+    f record;
+    result jsonb;
+    payload jsonb;
+    target_id uuid := gen_random_uuid();
+    failed_id uuid := gen_random_uuid();
+    item_id uuid := gen_random_uuid();
+    failed boolean := false;
+BEGIN
+    SELECT * INTO f FROM conversion_fixture;
+
+    PERFORM set_config(
+        'request.jwt.claims',
+        jsonb_build_object('sub', f.owner_id)::text,
+        true
+    );
+
+    payload := jsonb_build_array(
+        jsonb_build_object(
+            'id', item_id,
+            'description', 'Original item',
+            'quantity', 2,
+            'completed', false,
+            'position', 10,
+            'created_at', now(),
+            'updated_at', now()
+        )
+    );
+
+    PERFORM jsimplelist.create_online_list_atomic(
+        target_id, 'Retry test', 'TODO', 10,
+        now(), now(), payload, f.client_id
+    );
+
+    UPDATE jsimplelist.items
+    SET description = 'Edited online', quantity = 5
+    WHERE id = item_id;
+
+    result := jsimplelist.create_online_list_atomic(
+        target_id, 'Retry test', 'TODO', 10,
+        now(), now(), payload, f.client_id
+    );
+
+    IF result->>'conversion_created' IS DISTINCT FROM 'false'
+        OR result#>>'{items,0,description}'
+            IS DISTINCT FROM 'Edited online'
+        OR result#>>'{items,0,quantity}' IS DISTINCT FROM '5'
+    THEN
+        RAISE EXCEPTION 'Retry overwrote online edits';
+    END IF;
+
+    payload := jsonb_build_array(
+        (payload->0) || jsonb_build_object(
+            'id', gen_random_uuid()
+        ),
+        (payload->0) || jsonb_build_object(
+            'id', gen_random_uuid(),
+            'quantity', -1
+        )
+    );
+
+    BEGIN
+        PERFORM jsimplelist.create_online_list_atomic(
+            failed_id, 'Rollback test', 'TODO', 10,
+            now(), now(), payload, f.client_id
+        );
+    EXCEPTION WHEN check_violation THEN
+        failed := true;
+    END;
+
+    IF NOT failed OR
+        jsimplelist.get_list_sync_snapshot(failed_id)->>'state'
+            IS DISTINCT FROM 'not_found'
+    THEN
+        RAISE EXCEPTION 'Multi-item conversion not rolled back';
+    END IF;
+END $$;
+
+RESET ROLE;
