@@ -1,96 +1,43 @@
-JSimpleList_CONTEXT.txt
+GoListGo_CONTEXT.txt
 
 PROJECT
 -------
 Public product name: GoListGo (formerly JSimpleList)
-Package: au.com.jobsheet.jsimplelist
-Local project: D:\SimpleList
-Public repository: https://github.com/jobsheet-aus/JSimpleList
-Purpose: Small local-first native Android list app. Version 2.0 generalises the original fixed To-do and Shopping lists into user-named dynamic lists and adds optional online sync/sharing.
-Intrinsic list kinds: TODO, SHOPPING and DISCUSSION. Shopping differs by having a Qty field.
-Google Play is the intended public distribution channel.
+Permanent Android application ID and namespace: net.golistgo.app
+Legacy published application ID: au.com.jobsheet.jsimplelist
+Local project: D:\GoListGo
+Public repository: https://github.com/jobsheet-aus/GoListGo
+Branch: main
+Purpose: Small local-first native Android list app with optional online sync and sharing. List kinds: TODO, SHOPPING and DISCUSSION. Shopping includes quantity.
 
-GO LIST GO RELEASE CHECKPOINT - 12 OCT 2026
-----------------------------------------
-Product rebrand decision:
-- GoListGo is the new public product name (one word; capitals G, L, G).
-- golistgo.net is live on Cloudflare Pages, with SSL/HTTPS, a WWW-to-root 301 redirect and Always Use HTTPS enabled; VentraIP remains registrar, Cloudflare manages DNS.
-- Keep package/applicationId au.com.jobsheet.jsimplelist, Kotlin packages/class names, Room database, Supabase schema, Firebase routing, signing keys and existing jslist.jobsheet.com.au authentication/App Links unchanged for 2.1.
-- Current Android user-facing strings and notifications were changed from JSimpleList to GoListGo locally and verified on a debug device.
-- The new glossy checklist mark uses blue, orange and green circular checks and three white list lines. Approved Play Store icon: GoListGo_Play_Icon_Final_512.png (512x512 transparent PNG); approved feature graphic: Glossy GoListGo Checklist Banner.png (1024x500 opaque PNG). Exact local image filenames may be retained as branding source assets.
-- New Android launcher and in-app artwork were installed and tested in a debug build; Samsung launcher applies a rounded-square adaptive mask. The first icon version was too close to the mask; the latest version is safe but its central checklist is visually small.
-- Do not confuse the branded 512x512 Play icon (no external padding) with the Android adaptive icon, which REQUIRES sufficient safe-area spacing for system masks.
-- Keep JSLDebug as the debug launcher label; it distinguishes the debug installation from the existing Google Play installation.
+RELAUNCH CHECKPOINT - 29 NOVEMBER 2026
+-------------------------------------
+- Legacy GoListGo 2.1 (version code 9) was published on 12 October 2026. Its Play listing remains separate from the new application, which has not yet been submitted.
+- The new application deliberately uses a new package and independently generated app-signing and upload keys. The original Google-held signing private key is unavailable. Preserve the old listing, signing credentials and local data until retirement/migration is resolved.
+- Android namespace, Kotlin sources, themes and database class renamed; exported Room schema history relocated without changing its contents. Room filename jsimplelist.db, Supabase schema jsimplelist, realtime topic and backend contracts retained.
+- Firebase: new Android registration in existing project; shared configuration at app/google-services.json. Legacy registrations retained. Notification delivery and verified App Links require further end-to-end testing.
+- No separately installed debug application is required for routine development. Use release install to update the official new application with our app-signing key. Debug-signed builds must not replace it.
+- Signed APK and AAB built and verified against distinct RSA 4096 certificates; local installation and ordinary application functionality tested successfully. Play-to-local and local-to-Play update interoperability remain unverified.
+- Local repo and GitHub repo renamed; release doctor and eight regression tests passed after relocation. Hosted Git integrations have not yet been verified.
+- Approved Play artwork and high-resolution master retained under branding/. Current adaptive icon needs a visual review before changing its safe-area scale.
+- Signing passwords are read automatically from external credentials. Shared encrypted recovery vault creation, extraction, integrity and empty-password rejection were verified. See docs/operations/android-release.md. Keep an independent encrypted backup and master password record; older vaults may be insecure and need review.
+- Temporary migration scripts removed; drag_before_rework.patch intentionally retained pending reorder investigation.
 
-Verified server / sharing checkpoint (Git commit a21693f, pushed):
-- Unified full-screen Share list UX; local-only lists are made online transparently when sending an invitation, not merely by opening the sharing screen.
-- Displays owners, members, owner-visible verified member emails and pending invitations; detects existing members and pending invitations before sending.
-- Invitation foreground resumption and refresh race guards implemented; single sharing interface and action menus, clear local/online wording and cloud/device imagery.
-- Hosted migrations 20261009213000_reject_duplicate_pending_invitation.sql and 20261009224500_owner_member_emails.sql applied; remote db push --dry-run reported up to date.
-- Edge Function invite-list deployed after updating duplicate/member error responses.
-- Android sharing tested successfully on two phones, including local-to-online sharing and receiving invitation.
-- Separate investigation of duplicate FCM notifications, stale push token 404s, durable sync retries and reorder concurrency remains future work, not a 2.1 rebrand prerequisite unless testing identifies a blocking defect.
-
-Completed / submitted 12 Oct 2026:
-- Commit 62bde01 rebranded Android artwork and app identity. Commit 3b70ec6 created golistgo-site on Cloudflare Pages. Commit 5c471c9 updated the release handoff.
-- GoListGo store listing, branded icon/banner and three screenshots were approved and published on 12 Oct (Submission 4); managed publishing OFF.
-- Play App Bundle Explorer confirmed highest pre-2.1 uploaded code 8 (2.0.1). Android Gradle changed to versionCode 9, versionName 2.1 and BUILD_DATE 12 October 2026; About dialog website changed to golistgo.net.
-- Android navigation changes: UUID-derived index lookup for My lists, stable HorizontalPager UUID keys, deletion index resolved at completion, and refresh/startup/reorder-reconciliation selection logic adjusted. This is an improvement, NOT proof that the intermittent wrong-list race is fully eliminated.
-- Optimised signed release AAB built with gradlew.bat bundleRelease; certificate verified with keytool. Release APK built with assembleRelease; apksigner v2 verification passed with the expected local upload certificate.
-- Real phone: locally signed release APK installed after uninstalling Play-signed 2.0.1 (therefore not an in-place upgrade test). GoListGo branding, Supabase email sign-in, cloud account and online list discovery worked. Invitation send/pending/accept/member flow worked once on release build. Debug build after navigation changes compiled; My lists tapping and horizontal swiping worked.
-- Later test found delayed invitation delivery, Kate's old 2.0.1 Accept/Decline buttons disabled, duplicate notification observations, and deletion navigating to Pharmacy instead of remaining in My lists. The intermittent wrong-list bug remains not conclusively regression-tested.
-- Commit 9523dd3 pushed Android 2.1 version/About and navigation source. A newly rebuilt and signature-verified version 9 AAB was uploaded to Production, with zero blocking errors and one non-blocking native debug-symbol warning. Play production full rollout 9 (2.1) was PUBLISHED on 12 Oct 2026 (Submission activity ID 5, Production; submitted 2:50 pm). Managed publishing was OFF.
-- No further testing on Kate's phone at this checkpoint. Preserve currently submitted build unless a critical new defect requires a new versionCode. Release source currently pushed, docs being updated separately.
-
-Next actions:
-1. Version 9 (2.1) confirmed PUBLISHED in Google Play submission activity on 12 Oct; monitor post-release issues and warnings.
-2. Pull the latest documentation-only commit, then assess 2.1 production behaviour using normal Play delivery. Do not assume locally signed release APK can update a Play-signed installation.
-3. Investigate navigation selection/deletion race and old-app invitation-state problems early in 2.2; capture controlled repro before modifying sensitive flows.
-4. Preserve and investigate duplicate FCM notifications/stale registrations; verify one notification event vs one per device install.
-5. Investigate Play App Signing key upgrade eligibility separately, without altering published 2.1 signing. Distinguish upload key from Google app-signing key. A new key may not enable updates to all previously signed installations.
-
-Version 2.2 UI TODO - Android launcher icon:
-- Increase central checklist artwork by approximately 15-20 percent relative to the current adaptive icon.
-- Reduce the dominance of the surrounding blue background while preserving all three coloured circular checks and three white bars.
-- Stay entirely within the Android adaptive icon safe area so Samsung rounded-square and other circular/system masks do not crop artwork.
-- Validate on an actual launcher at normal size; compare with the 11 Oct screenshots. Do not apply the no-padding rule used for the separate Google Play 512x512 icon to Android adaptive foregrounds.
-
-PRODUCT RENAME COMPLETION - 2.2 CHECKLIST
----------------------------------------
-Goal: complete GoListGo public branding AND local repository naming, while protecting all established product identities.
-- Inventory every remaining JSimpleList/jsimplelist/jslist reference across the Android application, launch labels, Gradle, project README/docs, website, Cloudflare, source links, support/legal pages, GitHub, email templates and scripts. Classify before editing: cosmetic/public name vs internal/API/integration identity.
-- Rename local D:\SimpleList directory to an agreed GoListGo name, only after checking Git status and stopping IDE/Gradle. Inspect and update absolute references in signing.properties storeFile, local.properties, batch helpers, audit tools, VS Code workspace, shortcut paths and any external build tooling. Reopen and compile/test at new path. Do NOT confuse a local folder rename with an Android package rename.
-- Consider renaming GitHub repository jobsheet-aus/JSimpleList separately. Inspect Cloudflare Pages Git linkage, webhooks, remote URL, redirect behaviour, public source-code links and CI before changing repository name; preserve Git history and update origin/config only after verification.
-- Consolidate branding masters (approved Play icon/banner, screenshots and adaptive launcher safe-area source) in tracked project assets; review untracked root PNGs and ZIPs before moving or deleting.
-- Update public website/support/legal references deliberately, leaving proven working privacy, terms and account deletion links in place until replacements have been tested.
-- Preserve applicationId/namespace au.com.jobsheet.jsimplelist, Kotlin package paths, Room file jsimplelist.db, Supabase schema, Firebase configuration/routing, current signing identity and jslist.jobsheet.com.au auth/invite/App Links unless there is a separate explicit tested migration. Android published package ID should not be renamed for cosmetic purposes.
-- Decide deliberately whether JSLDebug remains as the distinct debug launcher label so three installations are not confused. Record any final old/new path mapping in this runbook.
-
-APP SIGNING OWNERSHIP - INVESTIGATE BEFORE ANY CHANGE
------------------------------------------------------
-Motivation: Google's app-signing cert differs from our local upload key, so locally signed APKs cannot upgrade Play-signed installations directly. Uninstall clears Room lists and stored authentication. Few existing installations, but compatibility and certificate continuity still matter.
-- Official Google Play help (verified 12 Oct 2026): https://support.google.com/googleplay/android-developer/answer/9842756 ; check Play Console Protected with Play -> Play Store distribution -> Go to Play app signing -> App signing key -> Upgrade key. Look for Provide a copy of your app signing key and account eligibility.
-- The pre-first-production-release Change app signing key mechanism is no longer available; published-app Upgrade key is distinct. Google does not export its current private key.
-- Even after a supplied-key upgrade, Android versions may continue using different app-signing identities. Do not assume the newly held private key can update every Play-installed version; verify modern Google hybrid/quantum key and any Cloud KMS options that may apply.
-- Determine whether the S24 would actually accept a locally signed APK update, impact on Android App Links assetlinks.json and any fingerprint-dependent services, legacy installs, recovery/backup and safe migration testing. Avoid replacing a working key without demonstrating the proposed benefit.
-- Consider generating a distinct app-signing key (not reusing the existing upload key) with secure offline backups. Keep all private signing material and passwords outside Git. An upload-key reset alone does not solve the local-vs-Play signing mismatch.
-- No signing-key change has been attempted or approved.
-
-Version 2.2 priority backlog:
-- Navigation: establish selected UUID as authoritative across tap, settled horizontal swipe, list creation/deletion, sign-in/out, incoming invitation and async discovery/reconciliation. Regression-test create -> share -> accept -> delete -> open another list, including deletion from My lists staying in My lists.
-- Manually reorder lists via drag-and-drop in My lists. Persist order; derive UUID-to-index mapping from the new order; define device/account ownership and shared-list ordering policy before implementing sync.
-- Redesign Account profile layout: remove excessive spacing; compact identity, email, cloud status, notification settings and delete action while preserving existing account functionality.
-- Share screen should refresh authoritative Pending -> Member state on recipient acceptance while open, without adding duplicate in-app notification delivery.
-- Investigate duplicate FCM notifications and UNREGISTERED device tokens; separate independent debug/release installs from duplicated events.
-- Diagnose greyed-out Accept/Decline on Kate's older 2.0.1 build without assuming keyboard obstruction; verify in updated production app.
-- Increase adaptive launcher central checklist approximately 15-20 percent within Android safe area; maintain separate Play Store icon artwork rules.
-- Server-serialised reorder move intent: preserve durable Room outbox and UUID idempotency; merge different-item moves, last-server-accepted same-item move, deletion wins and surviving-neighbour fallback. Inspect list_order_state.protected before enabling automated conflict rebase.
-- General durable sync retries, authoritative remote auto-pull, online membership edge cases and deferred browser/web polish.
-- Separately plan migration from jslist.jobsheet.com.au auth/App Links to golistgo.net, with Supabase and Android verified-link testing.
+RELAUNCH REMAINING WORK
+----------------------
+- Verify Cloudflare Pages and DigitalOcean Git integrations before pushing or deploying.
+- Consolidate public traffic on golistgo.net; proposed browser host app.golistgo.net. Migrate legal/support pages, email sender, invitation handoff and verified App Links deliberately. Keep legacy endpoints working for old installations.
+- Retain current Supabase project, user UUIDs, memberships, data, schema and migration history. Do not rename internal contracts merely for branding.
+- Establish new Play listing using developer-owned app-signing key and separate upload key. Verify signing certificates and update interoperability. Decide public version before submission; current source inherited version 2.1/code 9.
+- Plan local-only data migration and retirement of old application; new package cannot directly access old app-private storage. Never upload local lists implicitly.
+- Address navigation UUID selection/deletion race, manual list ordering, Account profile spacing, live sharing member refresh, duplicate FCM notifications/stale tokens, and disabled legacy invitation controls.
+- Review adaptive launcher artwork: earlier proposed 15-20 percent enlargement of checklist within safe area, validated on real launcher before adoption.
+- Complete server-serialised reorder move semantics and durable general sync retries; preserve tested Room outbox and compatibility boundaries. See detailed sections below.
+- Preserve historical MIT release rights and current licence.
 
 CORE PRODUCT PRINCIPLES
 -----------------------
-- Keep JSimpleList deliberately small, direct and local-first.
+- Keep GoListGo deliberately small, direct and local-first.
 - Local-only use requires no account and must continue to work without internet or backend availability.
 - Signing in must never automatically upload existing local lists.
 - A local list becomes online only through an explicit user action for that specific list.
@@ -140,7 +87,7 @@ Release metadata:
 Google Play App Signing is enabled.
 JSimpleList 1.1 remains the intended `Classic local-only release` for historical/local-only use.
 Local archive path:
-    D:\SimpleList\releases\JSimpleList-1.1-play-signed.apk
+    D:\GoListGo\releases\JSimpleList-1.1-play-signed.apk
 The `/releases/` directory is intentionally git-ignored.
 Google Play production signing-certificate SHA-256:
     ce9a34612fb932d2ed0200a4e0d072648c91f21ef1224fba9c5d099fda973380
@@ -218,7 +165,7 @@ Legacy upgrade:
 - Startup is now cached-first after auth identity initialisation: visible Room lists/items render immediately, while push registration, profile work, online discovery/reconciliation and pending-invitation loading run in background child coroutines.
 - Background discovery later reloads authoritative visible lists/items while preserving the currently selected list UUID.
 - Real-phone testing showed a large noticeable reduction in startup/list-loading delay.
-- Debug builds deliberately show app label `JSLDebug`; release remains `JSimpleList`.
+- Historical 2.0 debug builds used JSLDebug; routine development now uses the independently signed official GoListGo application.
 
 LIST-TYPE VISUAL LANGUAGE
 -------------------------
@@ -418,7 +365,7 @@ Avatar migrations:
 
 Supabase CLI note:
 - the generated Windows shim `node_modules\.bin\supabase.cmd` was found to be zero bytes and silently returned success
-- during this session the working invocation was `node D:\SimpleList\node_modules\supabase\dist\supabase.js ...`
+- during this session the working invocation was `node D:\GoListGo\node_modules\supabase\dist\supabase.js ...`
 
 ONLINE ACCOUNT / OWNERSHIP
 --------------------------
@@ -557,7 +504,7 @@ Browser follow-up:
 
 2.1 ANDROID / MAINTENANCE ROADMAP
 ---------------------------------
-Current 2.1 direction is primarily visual/UX improvement, with functionality added alongside it where appropriate.
+Historical 2.1 development and remaining functional backlog.
 
 Completed 14 Sep 2026:
 - Unified open-list renaming for local and shared lists.
@@ -585,7 +532,7 @@ COMPLETED 27 SEP - 1 OCT 2026 - REORDER DURABILITY FOUNDATION:
 - Reverted failed FIFO writer remains abandoned; do not restore `patch_reorder_fifo.py`.
 - `drag_before_rework.patch` remains an intentionally untracked backup for now.
 
-IMMEDIATE NEXT TASK - SERVER-SERIALISED MOVE SEMANTICS:
+DEFERRED SYNC TASK - SERVER-SERIALISED MOVE SEMANTICS:
 - Replace the current terminal/conservative CONFLICT behaviour with server-serialised move operations.
 - Preserve the already-tested local Room/outbox/restart foundation and the proven drag/scroll code.
 - Represent a reorder primarily as move intent: moved item plus target neighbours/completion group, not as authority to replace the entire stale list snapshot.
@@ -620,7 +567,7 @@ Release optimisation / Google Play maintenance:
 - Verify existing R8/resource shrinking against applicable release metrics; preserve local-only use and local list data during device migration.
 - For sign-in restoration, verify account identity, session revocation and membership authority; never silently upload local-only lists or restore raw long-lived tokens through ordinary backups.
 - R8/resource shrinking is now enabled for release builds.
-- Before the 2.1 Play upload, build the final release AAB and repeat critical real-device checks for auth, Room, Supabase sync/sharing, notifications, account deletion and linked flows.
+- Before the new Play submission, build the final release AAB and repeat critical real-device checks for auth, Room, Supabase sync/sharing, notifications, account deletion and linked flows.
 - Retain and upload the release mapping/deobfuscation output and native debug symbols where Play expects them.
 - Re-check Play Console optimisation status after the tested optimised release.
 
@@ -667,54 +614,27 @@ FUNDING / COST FUTURE-PROOFING
 
 PROJECT WORKING PROTOCOL / DOCUMENTS
 ------------------------------------
-- `docs/chatgpt/JSimpleList_RULES.txt` is the authoritative durable working/source-editing/validation/Git/session protocol.
-- `docs/chatgpt/JSimpleList_CONTEXT.txt` is the concise current architecture/state/continuation reference.
+- `docs/chatgpt/GoListGo_RULES.txt` is the authoritative durable working/source-editing/validation/Git/session protocol.
+- `docs/chatgpt/GoListGo_CONTEXT.txt` is the concise current architecture/state/continuation reference.
 - ChatGPT should perform project-document maintenance directly when repository/file tooling permits.
 - If direct editing is unavailable, use one deterministic exact replacement method rather than handing piecemeal document maintenance to the user.
 - Remove/rewrite stale current-state and NEXT TASK material instead of accumulating contradictory history.
-- Session closeout follows `JSimpleList_RULES.txt`.
+- Session closeout follows `GoListGo_RULES.txt`.
 
 CMD / VERIFIED DEVELOPMENT AND RELEASE OPERATIONS
 ------------------------------------------------
-Project root: D:\SimpleList, Windows CMD. Prefer one inspection command at a time; audit needs --path PLUS --range/--contains, e.g.:
-    audit --path D:\SimpleList\app\build.gradle.kts --range 1:130
-    audit --path D:\SimpleList\app\src --contains BUILD_DATE
-For Git: git status --short --branch; git fetch origin; inspect diff before git pull --ff-only. Use git --no-pager; stage only named files; run git --no-pager diff --check.
-Available root helper batch files: build_debug.bat, install_debug.bat, reset-adb.bat, gradlew.bat.
-Debug build / separate debug app installation:
-    build_debug
-    install_debug
-Debug package uses .debug suffix and JSLDebug launcher; release uses production package ID.
-Version fields are in app/build.gradle.kts: versionCode 9, versionName 2.1, BUILD_DATE 12 October 2026 at release. Confirm the maximum uploaded Play versionCode before incrementing for the next release.
-Release bundle and local signed APK:
-    gradlew.bat bundleRelease
-    gradlew.bat assembleRelease
-Outputs:
-    app\build\outputs\bundle\release\app-release.aab
-    app\build\outputs\apk\release\app-release.apk
-Gradle Java 21 location verified through JAVA_HOME=C:\Program Files\Android Studio\jbr (not C:\Program Files\Android\Android Studio\jbr); check with gradlew.bat --version.
-Verify AAB upload-signing certificate:
-    "%JAVA_HOME%\bin\keytool.exe" -printcert -jarfile app\build\outputs\bundle\release\app-release.aab
-Verify APK v2 signature and certificate (keytool -jarfile is not suitable for an APK signed only with v2):
-    "%LOCALAPPDATA%\Android\Sdk\build-tools\36.1.0\apksigner.bat" verify --verbose --print-certs app\build\outputs\apk\release\app-release.apk
-Local signing.properties and keys\jsimplelist-release.jks are Git-ignored. Never expose or commit private key/passwords.
-Release upload cert SHA-256: fc11217128f365366d4c3f988a2536d40251f6e71b5275b611896c749206af59
-Google Play's app-signing certificate differs from the local UPLOAD certificate. A locally signed APK cannot update a Play-installed copy in place with different signing certs. Uninstalling deletes app-private Room data and stored authentication; using normal Play updates preserves it. Do not uninstall if local-only lists or sessions must be retained. Play App Signing key-upgrade feasibility requires separate verification.
-Real-device checks before production: data-preserving upgrade if possible; local lists; startup; tap/swipe after collection changes; auth restoration; online list discovery; invitation acceptance/membership; notification delivery; app links/account deletion. Successful compilation is not a substitute for these checks.
-Play Console release flow: Production -> Create new release -> upload versioned AAB -> release notes -> Next -> review warnings/device support -> Save -> Publishing overview -> submit for review. Managed publishing OFF may publish automatically after approval.
-Keep R8 mapping outputs and investigate native debug symbols separately. Avoid CPU-intensive FFmpeg encoding concurrently with release builds on the older desktop.
-
-SIGNING / FILE SAFETY
----------------------
-Permanent local upload signing key: D:\SimpleList\keys\jsimplelist-release.jks
-Alias: jsimplelist
-Local upload certificate SHA-256: fc11217128f365366d4c3f988a2536d40251f6e71b5275b611896c749206af59
-Never commit .jks files, signing.properties, signing passwords, Supabase service-role keys, Resend API keys, Firebase service-account secrets or generated release outputs.
+- Project root D:\GoListGo; Windows CMD. Use call when chaining release commands with &&. See docs/operations/android-release.md for authoritative release commands, signing and verification procedures.
+- Use release doctor, release apk, release bundle, release install, release verify. Run python -m unittest discover -s tools -p test_android_release.py.
+- Outputs: dist/android/golistgo-release.apk and dist/android/golistgo-release.aab. Do not uninstall or downgrade as a fallback for failed installation.
+- Java/SDK/build tools discovered dynamically; external signing credentials default to D:\Credentials\GoListGo\AndroidSigning. Preserve legacy key and historical releases.
+- Temporary one-use scripts belong at repository root and are deleted after successful validation. Permanent utilities and regression tests belong in tools/.
+- Real-device checks: local persistence, account/session restoration, discovery, sync, invitations, notifications, navigation, links and deletion. Compilation alone is not sufficient.
+- Never commit passwords, private keys or service-role credentials. Keep signing passwords recoverable in encrypted archives. Routine operations must not prompt for passwords.
 
 PUBLIC REPOSITORY / LICENCE
 ---------------------------
 Repository:
-    https://github.com/jobsheet-aus/JSimpleList
+    https://github.com/jobsheet-aus/GoListGo
 Branch:
     main
 Repository is public.
@@ -723,14 +643,6 @@ Copyright owner:
     21 TWELVE CONSULTING PTY LTD
 Existing MIT releases retain their granted MIT rights if future versions use different licensing terms.
 
-NEXT SESSION - GOLISTGO 2.2 / RENAME AND SIGNING
--------------------------------------------------
-1. Read JSimpleList_RULES.txt and this context; inspect Git status first and pull the documentation-only checkpoint after verifying no conflicting local tracked edits.
-2. Production 2.1 (code 9) was confirmed PUBLISHED in Submission activity ID 5 on 12 Oct 2026; check only for new issues or follow-up.
-3. Investigate reported navigation race using active UUID and delete/refresh semantics. The patches compiled and basic swipe/tap test passed, but full race reproduction was not conclusively resolved.
-4. Capture Share screen member-refresh, duplicate FCM notifications and Kate's disabled 2.0.1 invitation controls as separate issues; avoid intrusive testing while Kate is unavailable. Prioritise the dedicated PRODUCT RENAME COMPLETION and APP SIGNING OWNERSHIP checklists before implementation.
-5. Start 2.2 scope: manual drag-to-reorder lists, Account profile redesign, launcher scale refinement and signing-key upgrade feasibility. Maintain current package ID, backend authority, auth links and signing identity unless an independently validated migration is chosen.
-
-SOURCE-EDITING REMINDER FOR NEXT SESSION
-----------------------------------------
-Read and follow `docs/chatgpt/JSimpleList_RULES.txt` and this file first; they are authoritative.
+NEXT TASK
+---------
+Verify hosted repository integrations and plan the public-domain migration. Do not push, deploy or submit to Play without explicit approval. Preserve legacy endpoints and application data until tested replacements are available.

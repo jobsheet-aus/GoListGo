@@ -1,10 +1,10 @@
-# JSimpleList
+# GoListGo
 
-JSimpleList is a small, straightforward Android app for To-do, Shopping, and Discussion lists.
+GoListGo is a small, straightforward Android app for To-do, Shopping, and Discussion lists.
 
 It is designed to remain useful as a local-only app while also supporting optional private online sync and sharing.
 
-JSimpleList is produced by JobSheet ([www.jobsheet.com.au](http://www.jobsheet.com.au)) and is copyright © 2026 21 TWELVE CONSULTING PTY LTD.
+GoListGo is produced by JobSheet ([www.jobsheet.com.au](http://www.jobsheet.com.au)) and is copyright © 2026 21 TWELVE CONSULTING PTY LTD.
 
 ## Features
 
@@ -37,15 +37,15 @@ Online and shared lists remain cached locally so they can continue to be used wh
 
 An account is required only for online features.
 
-Online lists can be used across devices signed in to the same JSimpleList account or shared privately with other people.
+Online lists can be used across devices signed in to the same GoListGo account or shared privately with other people.
 
 Browser access is available at:
 
 https://jslist.jobsheet.com.au
 
-The public JSimpleList product page is:
+The public GoListGo product page is:
 
-https://jobsheet.com.au/jslist/
+https://golistgo.net
 
 ## Requirements
 
@@ -53,27 +53,25 @@ https://jobsheet.com.au/jslist/
 
 ## Build
 
-The project uses the included Gradle wrapper.
+From the repository root in Windows CMD:
 
-From Windows:
-
-```text
-D:\simplelist\gradlew.bat -p D:\simplelist assembleDebug
+```cmd
+release doctor
+release apk
+release install
 ```
 
-The debug APK is produced at:
+Use `release bundle` to build the Google Play upload bundle. See [Android release operations](docs/operations/android-release.md) for signing and recovery requirements.
 
-```text
-app\build\outputs\apk\debug\app-debug.apk
-```
+The new Android application ID is `net.golistgo.app`. The currently published legacy application uses `au.com.jobsheet.jsimplelist`. The new listing is pending; local-only data does not automatically transfer between these applications.
 
 ## Privacy
 
 Local-only lists remain stored on the Android device.
 
-If the user chooses online sync or sharing, the relevant account, membership, invitation and list data is processed by the JSimpleList online service so those features can operate.
+If the user chooses online sync or sharing, the relevant account, membership, invitation and list data is processed by the GoListGo online service so those features can operate.
 
-JSimpleList does not include advertising or analytics.
+GoListGo does not include advertising or analytics.
 
 Privacy policy:
 
@@ -89,6 +87,6 @@ Release history is maintained in:
 
 Copyright © 2026 21 TWELVE CONSULTING PTY LTD.
 
-JSimpleList is currently released under the MIT Licence.
+GoListGo is currently released under the MIT Licence.
 
 The copyright owner may choose different licensing terms for future versions. Existing versions already released under the MIT Licence remain available under those terms.

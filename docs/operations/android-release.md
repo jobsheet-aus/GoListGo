@@ -16,3 +16,9 @@ Keep distinct RSA app-signing and upload keys in encrypted recovery backups. Sig
 When chaining release commands in Windows CMD, use `call release apk && call release bundle && call release verify` to preserve conditional failure handling. Standalone release commands do not require `call`.
 
 Run regression tests with `python -m unittest discover -s tools -p test_android_release.py`.
+
+## Recovery and application identity
+
+The official new application ID is `net.golistgo.app`. The legacy published application uses `au.com.jobsheet.jsimplelist`; local data does not transfer automatically. Routine development uses `release install`, not a separately installed debug app.
+
+The shared development recovery utility is maintained in JobSheet at `tools/backup/create_recovery_vault.py`. It inventories the external credentials directory, excluding Vault itself, and reads the master password from `Vault/password.txt`. Keep that password independently recoverable and do not distribute it alongside encrypted archives. Signing passwords are included in the encrypted credential inventory. The 7-Zip process briefly receives the master password in its arguments; normal output must not disclose it. Verify recovery on a separate device and retain independent encrypted copies.

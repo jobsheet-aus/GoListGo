@@ -1,9 +1,9 @@
-JSimpleList durable working rules
-Updated: 2026-10-01
+GoListGo durable working rules
+Updated: 2026-11-29
 
 REPOSITORY AND SHELL
 --------------------
-- Local repository: D:\SimpleList
+- Local repository: D:\GoListGo
 - Commands target Windows CMD.
 - Join dependent CMD commands with &&.
 - Always use git --no-pager.
@@ -27,14 +27,17 @@ SOURCE-EDITING WORKFLOW
 - When a Python patch helper is non-trivial, first run `python -m py_compile <script>` and do not execute it if compilation fails.
 - Give one complete finished deterministic patch helper. Do not instruct the user to create a script and then progressively append/modify several later blocks before execution.
 - Patch helpers must use exact anchors, fail clearly and preserve unrelated code.
-- Delete temporary patch helpers only after successful execution and verification.
+- Keep one-use patch helpers in the repository root and delete them immediately after successful execution and verification. Permanent utilities and tests belong in tools/.
 - Do not continue editing after an unexpected build/source state until the cause is understood.
 
 VALIDATION
 ----------
 - Run the smallest useful validation after each cohesive change.
-- Android development build command: build_debug
-- Real-device install command: install_debug
+- Android development build command: release apk
+- Real-device install command: release install
+- Chain release commands with call release ... && call release ...
+- Use the official independently signed application for routine development; no separate debug installation.
+- Run release regression tests before committing release tooling changes.
 - Prefer real-phone validation for Android UI/auth/sync behaviour.
 - Run git --no-pager diff --check before staging or committing.
 - Treat compilation/build failures as blockers; diagnose the first root cause before chasing cascading errors.
@@ -61,6 +64,7 @@ SECRETS / HOSTED SERVICES
 - Supabase secret/service-role credentials must never ship in Android or the browser.
 - Resend API secrets must never be committed or shipped in client code.
 - Local recoverable secret copies must live only in explicitly git-ignored files.
+- Keep portable credentials and signing passwords outside Git under the external credentials directory; routine operations must not prompt. Maintain verified encrypted recovery backups and an independent master password record.
 - Do not rotate a working credential casually; create/replace, test, then revoke the superseded credential.
 - Hosted Supabase Auth email configuration, Edge Function secrets and local project secrets are distinct storage locations and must not be assumed to mirror one another.
 - Never render raw network/auth/server exception text to users. User-facing failures must use fixed or deliberately sanitised messages; Authorization headers, bearer tokens and other credentials must never appear in UI text or ordinary diagnostic output.
@@ -71,8 +75,8 @@ DATABASE / SUPABASE
 - Inspect existing migrations/RLS/RPC contracts before adding new database machinery.
 - Prefer existing controlled RPCs and RLS authority boundaries over duplicating logic in clients.
 - Ordinary client possession of a UUID, URL, token or invitation identifier must not directly write/grant shared-list membership.
-- GREEN onboarding deliberately uses one high-entropy, short-lived emailed handoff as an invitation capability: passive load/inspect grants nothing, while explicit Join may redeem the handoff server-side to bootstrap the invited Supabase identity. Forwarding that handoff therefore forwards the invitation capability. Final membership still occurs only through the controlled JSimpleList acceptance RPC.
-- Authentication establishes identity; JSimpleList database rules establish product authority.
+- GREEN onboarding deliberately uses one high-entropy, short-lived emailed handoff as an invitation capability: passive load/inspect grants nothing, while explicit Join may redeem the handoff server-side to bootstrap the invited Supabase identity. Forwarding that handoff therefore forwards the invitation capability. Final membership still occurs only through the controlled GoListGo acceptance RPC.
+- Authentication establishes identity; GoListGo database rules establish product authority.
 - Apply hosted migrations deliberately and record whether they have actually been applied.
 - Deploy Edge Functions deliberately and verify the deployed function separately.
 - Do not invent security-sensitive mechanisms when Supabase already provides an appropriate authenticated primitive.
@@ -80,7 +84,7 @@ DATABASE / SUPABASE
 
 PRODUCT / UX
 ------------
-- JSimpleList is local-first; local-only use remains account-free.
+- GoListGo is local-first; local-only use remains account-free.
 - Online/sharing features must not make local lists online implicitly except where the user has explicitly chosen an operation whose meaning clearly requires it.
 - Prefer simple product language over backend terminology.
 - Do not expose implementation terms such as self-share to users.
@@ -94,15 +98,15 @@ PRODUCT / UX
 
 PROJECT DOCUMENT MODEL
 ----------------------
-- JSimpleList_RULES.txt is the authoritative durable working/session protocol for JSimpleList.
-- JSimpleList_CONTEXT.txt is the concise current project architecture/state/continuation reference.
+- GoListGo_RULES.txt is the authoritative durable working/session protocol for GoListGo.
+- GoListGo_CONTEXT.txt is the concise current project architecture/state/continuation reference.
 - Subsystem-specific design documents may be created when a subsystem is sufficiently important or complex that putting the detail in CONTEXT would make CONTEXT unwieldy.
-- Keep implemented invitation/onboarding authority, deployed state and continuation information in JSimpleList_CONTEXT.txt unless the subsystem again grows enough to justify a separate authoritative design document.
+- Keep implemented invitation/onboarding authority, deployed state and continuation information in GoListGo_CONTEXT.txt unless the subsystem again grows enough to justify a separate authoritative design document.
 - Do not duplicate detailed subsystem design across multiple project documents.
 - Do not create transient HANDOVER or CURRENT_TASK documents merely to compensate for an incomplete closeout.
 - Completed work should replace stale descriptions rather than accumulating contradictory historical notes.
 - Durable decisions, authority boundaries and important reasons should be recorded before relying on conversational memory.
-- Before broad rediscovery of project-specific behaviour, first check whether an existing JSimpleList reference document owns that information.
+- Before broad rediscovery of project-specific behaviour, first check whether an existing GoListGo reference document owns that information.
 - When authoritative project documents need updating, ChatGPT should perform the document edit directly when repository/file tooling permits. Do not hand the user large manual replacement blocks for project-document maintenance.
 - If direct document editing is unavailable or unsafe because the user's local working tree contains unpublished conflicting edits, use one deterministic patch helper or another single-step exact edit method. Manual project-document editing by the user should be limited to trivial changes or cases where the user explicitly chooses to do it.
 
@@ -119,7 +123,7 @@ SESSION HANDLING
   2. Run appropriate validation for the work completed.
   3. Run git --no-pager diff --check.
   4. Inspect git status and the relevant diff/stat.
-  5. Update JSimpleList_CONTEXT.txt so its current-state and next-action statements are accurate.
+  5. Update GoListGo_CONTEXT.txt so its current-state and next-action statements are accurate.
   6. Update any authoritative subsystem document affected by the work.
   7. Remove or rewrite stale TODO/current-state statements rather than appending contradictory history.
   8. Commit a cohesive checkpoint when the source/document state is ready.

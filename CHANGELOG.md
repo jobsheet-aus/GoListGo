@@ -1,8 +1,22 @@
-# JSimpleList Changelog
+# GoListGo Changelog
 
-This document records significant user-facing changes to JSimpleList.
+This document records significant user-facing changes to GoListGo (formerly JSimpleList).
 
-## 2.0 — Unreleased
+## Relaunch — In development
+
+- New independent Android application identity and signing infrastructure
+- Existing online accounts and backend retained
+- Public domain migration and new Play listing pending
+- Local-only data does not automatically migrate from the legacy application
+
+## 2.1 — 12 October 2026
+
+- Published under the original Android application ID (version code 9)
+- GoListGo branding, new artwork and public website
+- List navigation and refresh improvements
+- Release optimisation and resource shrinking
+
+## 2.0 — Historical release
 
 ### Added
 
@@ -60,7 +74,7 @@ This document records significant user-facing changes to JSimpleList.
 * Existing JSimpleList 1.1 To-do and Shopping data is migrated into the 2.0 Room database
 * Existing descriptions, quantities, completed states and order are intended to be preserved
 * Existing font scale is retained
-* A Google Play-signed 1.1 → 2.0 upgrade test is required before public release
+* A Google Play-signed 1.1 → 2.0 upgrade test was subsequently completed successfully
 
 ## 1.1 — 21 August 2026
 Classic local-only release.
