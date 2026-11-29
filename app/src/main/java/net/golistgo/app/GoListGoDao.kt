@@ -234,6 +234,27 @@ interface GoListGoDao {
         accountId: String
     )
 
+    /** Commit ownership only while the original local contents are still intact. */
+    @Transaction
+    suspend fun completeOnlineConversion(
+        original: ListEntity,
+        originalItems: List<ItemEntity>,
+        accountId: String,
+        verifiedItems: List<ItemEntity>
+    ): ListEntity {
+        check(original.onlineState == "LOCAL")
+        check(loadList(original.id) == original) { "Local list changed during conversion" }
+        check(loadItems(original.id).toSet() == originalItems.toSet()) {
+            "Local items changed during conversion"
+        }
+        check(verifiedItems.map { it.id }.toSet() == originalItems.map { it.id }.toSet())
+        val online = original.copy(onlineState = "ONLINE_OWNER")
+        if (verifiedItems.isNotEmpty()) updateItems(verifiedItems)
+        updateList(online)
+        upsertListAccount(online.id, accountId, "ONLINE_OWNER")
+        return online
+    }
+
     /** The user-visible order and durable operation must never be saved separately. */
     @Transaction
     suspend fun saveReorderAndEnqueue(

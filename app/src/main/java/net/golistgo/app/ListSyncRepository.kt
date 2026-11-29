@@ -7,6 +7,8 @@ import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.put
 import java.time.Instant
 
@@ -65,7 +67,10 @@ data class ListSyncSnapshot(
     val deletedAt: String? = null,
 
     @SerialName("removed_at")
-    val removedAt: String? = null
+    val removedAt: String? = null,
+
+    @SerialName("conversion_created")
+    val conversionCreated: Boolean? = null
 )
 
 @Serializable
@@ -171,50 +176,40 @@ class ListSyncRepository(
     suspend fun makeListOnline(
         list: ListEntity,
         items: List<ItemEntity>,
-        originClientId: String
+        originClientId: String,
+        accountId: String
     ): ListSyncSnapshot {
         requireSignedIn()
-
-        val createdAt =
-            Instant.ofEpochMilli(list.createdAt).toString()
-        val updatedAt =
-            Instant.ofEpochMilli(list.updatedAt).toString()
-
-        client.postgrest.rpc(
-            function = "create_online_list",
+        check(client.auth.currentSessionOrNull()?.user?.id == accountId)
+        require(list.onlineState == "LOCAL")
+        require(items.all { it.listId == list.id && it.deletedAt == null })
+        val snapshot = client.postgrest.rpc(
+            function = "create_online_list_atomic",
             parameters = buildJsonObject {
                 put("target_list_id", list.id)
                 put("target_name", list.name)
                 put("target_kind", list.kind)
                 put("target_position", list.position)
-                put("target_created_at", createdAt)
-                put("target_updated_at", updatedAt)
-            }
-        )
-
-        if (items.isNotEmpty()) {
-            client
-                .from("items")
-                .upsert(
-                    items.map { item ->
-                        OnlineItemInsert(
-                            id = item.id,
-                            listId = item.listId,
-                            description = item.description,
-                            quantity = item.quantity,
-                            completed = item.completed,
-                            position = item.position,
-                            createdAt =
-                                Instant.ofEpochMilli(item.createdAt).toString(),
-                            updatedAt =
-                                Instant.ofEpochMilli(item.updatedAt).toString(),
-                            originClientId = originClientId
-                        )
+                put("target_created_at", Instant.ofEpochMilli(list.createdAt).toString())
+                put("target_updated_at", Instant.ofEpochMilli(list.updatedAt).toString())
+                put("target_origin_client_id", originClientId)
+                put("target_items", buildJsonArray {
+                    items.forEach { item ->
+                        add(buildJsonObject {
+                            put("id", item.id)
+                            put("description", item.description)
+                            put("quantity", item.quantity?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: JsonNull)
+                            put("completed", item.completed)
+                            put("position", item.position)
+                            put("created_at", Instant.ofEpochMilli(item.createdAt).toString())
+                            put("updated_at", Instant.ofEpochMilli(item.updatedAt).toString())
+                        })
                     }
-                )
-        }
-
-        return loadSnapshot(list.id)
+                })
+            }
+        ).decodeAs<ListSyncSnapshot>()
+        check(client.auth.currentSessionOrNull()?.user?.id == accountId)
+        return snapshot
     }
 
     suspend fun upsertItem(
@@ -404,6 +399,10 @@ class ListSyncRepository(
                 Instant.parse(discovered.updatedAt).toEpochMilli()
 
             val localList = dao.loadList(discovered.id)
+            // A matching local UUID may be an interrupted legacy upload or an
+            // unacknowledged atomic conversion. Only explicit verified conversion
+            // may establish ownership of that local copy.
+            if (localList?.onlineState == "LOCAL") return@forEach
 
             if (localList == null) {
                 dao.insertList(
@@ -457,6 +456,7 @@ class ListSyncRepository(
         }
 
         discoveredLists.forEach { discovered ->
+            if (dao.loadList(discovered.id)?.onlineState == "LOCAL") return@forEach
             refreshList(
                 listId = discovered.id,
                 dao = dao

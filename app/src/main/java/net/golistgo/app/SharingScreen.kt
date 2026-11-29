@@ -44,8 +44,7 @@ internal fun SharingScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val isLocal = list.onlineState == "LOCAL"
-    val isOwner = isLocal || list.onlineState == "ONLINE_OWNER"
+    val isOwner = list.onlineState == "ONLINE_OWNER"
     val email = invitationEmail.trim().lowercase()
     val duplicateMember = info?.members?.any {
         it.email?.trim()?.equals(email, ignoreCase = true) == true
@@ -132,50 +131,23 @@ internal fun SharingScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp)
             ) {
-                if (!isLocal) Row(
+                Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(bottom = 12.dp)
                 ) {
                     Icon(
-                        painter = painterResource(
-                            if (isLocal) R.drawable.ic_share_device
-                            else R.drawable.ic_share_cloud
-                        ),
+                        painter = painterResource(R.drawable.ic_share_cloud),
                         contentDescription = null,
-                        tint = if (isLocal)
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        else MaterialTheme.colorScheme.primary
+                        tint = MaterialTheme.colorScheme.primary
                     )
-                    Text(
-                        if (isLocal) "On this device"
-                        else "Available online",
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("Available online", fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (isLocal) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_share_device),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text("Not shared yet", fontWeight = FontWeight.SemiBold)
-                    }
-                } else {
-                    Text("People with access", fontWeight = FontWeight.SemiBold)
-                }
+                Text("People with access", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 when {
-                    !authState.isSignedIn -> Text("Sign in to share this list")
-                    isLocal -> Text(
-                        "Invite someone to use this list with you",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    !authState.isSignedIn -> Text("Sign in to view sharing details")
                     sharedListInfoLoading && info == null -> Text("Loading members")
                     sharedListInfoError != null -> {
                         Text(sharedListInfoError ?: "Could not load sharing details")
@@ -241,9 +213,9 @@ internal fun SharingScreen(
                     }
                 }
                 if (isOwner && authState.isSignedIn) {
-                    Spacer(Modifier.height(if (isLocal) 14.dp else 24.dp))
+                    Spacer(Modifier.height(24.dp))
                     HorizontalDivider()
-                    Spacer(Modifier.height(if (isLocal) 12.dp else 20.dp))
+                    Spacer(Modifier.height(20.dp))
                     Text("Invite someone", fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
@@ -281,8 +253,8 @@ internal fun SharingScreen(
                                 email.contains('@') &&
                                 email.substringAfter('@').contains('.') &&
                                 duplicateError == null &&
-                                (isLocal || (!sharedListInfoLoading &&
-                                    sharedListInfoError == null && info != null)),
+                                !sharedListInfoLoading &&
+                                sharedListInfoError == null && info != null,
                             onClick = {
                                 onSendInvitation()
                             }
@@ -292,4 +264,45 @@ internal fun SharingScreen(
             }
         }
     }
+}
+
+@Composable
+internal fun OnlineAvailabilityDialog(
+    list: ListEntity,
+    phase: SharingPhase,
+    error: String?,
+    authReady: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val waiting = phase == SharingPhase.UPLOADING || phase == SharingPhase.AUTHENTICATING
+    AlertDialog(
+        onDismissRequest = { if (!waiting) onCancel() },
+        title = { Text("Share list") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(list.name, fontWeight = FontWeight.Medium)
+                when (phase) {
+                    SharingPhase.UPLOADING -> {
+                        Text("Making list available online")
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    SharingPhase.AUTHENTICATING -> {
+                        Text("Preparing your online account")
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    SharingPhase.FAILED -> Text(error ?: "Could not make list available online")
+                    else -> Text("Make this list available online so you can access it from your other devices and optionally share it with other people.")
+                }
+            }
+        },
+        confirmButton = {
+            if (!waiting) TextButton(onClick = onConfirm, enabled = authReady) {
+                Text(if (phase == SharingPhase.FAILED) "Retry" else "Make available online")
+            }
+        },
+        dismissButton = {
+            if (!waiting) TextButton(onClick = onCancel) { Text("Cancel") }
+        }
+    )
 }
