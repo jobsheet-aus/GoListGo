@@ -141,6 +141,16 @@ class GoListGoStore(context: Context) {
         return generated
     }
 
+    fun loadPendingVerificationEmail(): String? =
+        preferences.getString(KEY_PENDING_VERIFICATION_EMAIL, null)
+
+    fun savePendingVerificationEmail(email: String?) {
+        preferences.edit().apply {
+            if (email == null) remove(KEY_PENDING_VERIFICATION_EMAIL)
+            else putString(KEY_PENDING_VERIFICATION_EMAIL, email)
+        }.apply()
+    }
+
     private fun itemsKey(kind: ListKind): String =
         when (kind) {
             ListKind.TODO -> KEY_TODO_ITEMS
@@ -153,6 +163,7 @@ class GoListGoStore(context: Context) {
         const val MIN_FONT_SCALE = 0.75f
         const val MAX_FONT_SCALE = 2.0f
 
+        private const val KEY_PENDING_VERIFICATION_EMAIL = "pending_verification_email"
         private const val KEY_TODO_ITEMS = "todo_items"
         private const val KEY_SHOPPING_ITEMS = "shopping_items"
         private const val KEY_FONT_SCALE = "font_scale"

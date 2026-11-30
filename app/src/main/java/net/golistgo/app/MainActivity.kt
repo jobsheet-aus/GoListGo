@@ -423,6 +423,12 @@ private fun GoListGoApp(
         SharingNotificationManager(applicationContext)
     }
     val store = remember { GoListGoStore(applicationContext) }
+    val emailVerification = remember(store) {
+        EmailVerificationController(
+            store.loadPendingVerificationEmail(),
+            store::savePendingVerificationEmail
+        )
+    }
     val clientInstanceId = remember {
         store.loadOrCreateClientInstanceId()
     }
@@ -2024,6 +2030,7 @@ private fun GoListGoApp(
 
         if (showListSharing) {
             AuthDialog(
+                emailVerification = emailVerification,
                 repository = authRepository,
                 authState = authState,
                 profileRepository = profileRepository,

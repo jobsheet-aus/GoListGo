@@ -40,7 +40,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable
-fun AuthDialog(
+internal fun AuthDialog(
+    emailVerification: EmailVerificationController,
     repository: AuthRepository,
     authState: AuthState,
     profileRepository: ProfileRepository,
@@ -54,14 +55,12 @@ fun AuthDialog(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var email by remember {
-        mutableStateOf(authState.email ?: "")
+        mutableStateOf(emailVerification.pendingEmail ?: authState.email.orEmpty())
     }
     var code by remember {
         mutableStateOf("")
     }
-    var codeRequested by remember {
-        mutableStateOf(false)
-    }
+    val codeRequested = emailVerification.pendingEmail != null
     var busy by remember {
         mutableStateOf(false)
     }
@@ -96,6 +95,7 @@ fun AuthDialog(
             profileLoaded = false
             displayName = ""
         } else {
+            emailVerification.clear()
             busy = true
             message = null
 
@@ -112,10 +112,32 @@ fun AuthDialog(
         }
     }
 
+    fun sendCode() {
+        val requestedEmail = email.trim()
+        if (busy || requestedEmail.isEmpty()) return
+        busy = true
+        message = null
+        coroutineScope.launch {
+            try {
+                repository.requestEmailOtp(requestedEmail)
+                emailVerification.awaitCode(requestedEmail)
+                email = requestedEmail
+                code = ""
+                message = "Code sent"
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                message = "Could not send code"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = {
-            Text("Account profile")
+            Text(if (authState.isSignedIn) "Account profile" else if (codeRequested) "Verify email" else "Sign in")
         },
         text = {
             Column {
@@ -306,13 +328,7 @@ fun AuthDialog(
                         )
                     }
                 } else {
-                    Text("Share selected lists with other people")
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        "Sign in with your email address to enable list sharing"
-                    )
+                    Text("Sign in to access your lists online and share them with others")
 
                     Spacer(modifier = Modifier.height(8.dp))
 
@@ -348,32 +364,27 @@ fun AuthDialog(
 
                     if (!codeRequested) {
                         Text(
-                            "We'll email you a 6-digit one time password"
+                            "We'll email you a 6-digit verification code"
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Button(
-                            onClick = {
-                                busy = true
-                                message = null
-
-                                coroutineScope.launch {
-                                    try {
-                                        repository.requestEmailOtp(email)
-                                        codeRequested = true
-                                        message = "Code sent"
-                                    } catch (error: Exception) {
-                                        message =
-                                            "Could not send code"
-                                    } finally {
-                                        busy = false
-                                    }
-                                }
-                            },
+                            onClick = { sendCode() },
                             enabled = !busy && email.isNotBlank()
                         ) {
                             Text("Send code")
+                        }
+
+                        TextButton(
+                            onClick = {
+                                email = email.trim()
+                                emailVerification.awaitCode(email)
+                                message = null
+                            },
+                            enabled = !busy && email.isNotBlank()
+                        ) {
+                            Text("Enter verification code")
                         }
                     } else {
                         Text("Enter the 6-digit code emailed to you")
@@ -410,12 +421,16 @@ fun AuthDialog(
                                 coroutineScope.launch {
                                     try {
                                         repository.verifyEmailOtp(
-                                            email = email,
+                                            email = requireNotNull(emailVerification.pendingEmail),
                                             code = code
                                         )
 
+                                        emailVerification.clear()
+                                        code = ""
                                         onSignedIn()
                                         message = null
+                                    } catch (error: kotlinx.coroutines.CancellationException) {
+                                        throw error
                                     } catch (error: Exception) {
                                         message =
                                             "Could not verify code"
@@ -433,9 +448,16 @@ fun AuthDialog(
                         }
 
                         TextButton(
+                            onClick = { sendCode() },
+                            enabled = !busy
+                        ) {
+                            Text("Resend code")
+                        }
+
+                        TextButton(
                             onClick = {
                                 code = ""
-                                codeRequested = false
+                                emailVerification.clear()
                                 message = null
                             },
                             enabled = !busy
