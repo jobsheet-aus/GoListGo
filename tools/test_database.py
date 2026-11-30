@@ -101,6 +101,73 @@ def test_concurrent_conversion():
         first.stdin.close()
         first.stdout.close()
 
+def test_concurrent_revocation():
+    """Exercise both orderings of an actual invitation row lock race."""
+    import json
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    args = ['psql', '-X', '-w', '-h', HOST, '-p', PORT, '-U', 'postgres',
+            '-d', DB, '-v', 'ON_ERROR_STOP=1', '-Atq']
+    for cancellation_first in (True, False):
+        owner, member, list_id, client = (str(uuid.uuid4()) for _ in range(4))
+        def identity(user):
+            claims = json.dumps({'sub': user, 'email': user+'@example.invalid'})
+            return f"SET ROLE authenticated; SET request.jwt.claims = '{claims}';"
+        sql(DB, query=f"INSERT INTO auth.users(id,email) VALUES ('{owner}','{owner}@example.invalid'),('{member}','{member}@example.invalid')")
+        sql(DB, query=identity(owner)+f"SELECT jsimplelist.create_online_list_atomic('{list_id}','Race','TODO',0,now(),now(),'[]'::jsonb,'{client}');")
+        invitation = sql(DB, query=identity(owner)+f"SELECT jsimplelist.replace_list_invitation('{list_id}','{member}@example.invalid');", capture=True).strip()
+        uuid.UUID(invitation)
+        cancel = f"SELECT jsimplelist.cancel_list_invitation('{list_id}','{invitation}');"
+        accept = f"SELECT jsimplelist.accept_list_invitation('{invitation}');"
+        first_user, second_user = (owner, member) if cancellation_first else (member, owner)
+        first_sql, second_sql = (cancel, accept) if cancellation_first else (accept, cancel)
+        expected_error = 'Invitation not found or no longer active' if cancellation_first else 'Invitation no longer pending'
+        tag = 'revocation_' + uuid.uuid4().hex
+        first = subprocess.Popen(args, env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        try:
+            first.stdin.write(identity(first_user)+'\nBEGIN;\n'+first_sql+"\nSELECT 'ready';\n")
+            first.stdin.flush()
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                def ready():
+                    for line in first.stdout:
+                        if line.strip() == 'ready': return True
+                    return False
+                try:
+                    if not pool.submit(ready).result(timeout=20):
+                        raise RuntimeError('First revocation transaction failed')
+                    second = pool.submit(subprocess.run, args+['-c',f"SET application_name = '{tag}'; "+identity(second_user)+second_sql], env=ENV, text=True, capture_output=True, timeout=35)
+                    deadline = time.monotonic()+15
+                    while time.monotonic() < deadline:
+                        if second.done(): raise RuntimeError('Competing invitation operation did not wait')
+                        waiting = sql(DB, query=f"SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name='{tag}' AND wait_event_type='Lock')", capture=True).strip()
+                        if waiting == 't': break
+                        time.sleep(0.1)
+                    else:
+                        raise RuntimeError('Competing invitation operation never reached lock wait')
+                    first.stdin.write('COMMIT;\n\\q\n')
+                    first.stdin.flush()
+                    first.wait(timeout=10)
+                    if first.returncode: raise RuntimeError('First invitation operation failed to commit')
+                    result = second.result(timeout=20)
+                    if result.returncode == 0 or expected_error not in result.stderr:
+                        raise RuntimeError(f'Unexpected competing operation result: {result.stderr}')
+                    state = sql(DB, query=f"SELECT (accepted_at IS NOT NULL)::int, (cancelled_at IS NOT NULL)::int, (EXISTS(SELECT 1 FROM jsimplelist.list_members WHERE list_id='{list_id}' AND user_id='{member}' AND removed_at IS NULL))::int FROM jsimplelist.list_invitations WHERE id='{invitation}'", capture=True).strip()
+                    expected = '0|1|0' if cancellation_first else '1|0|1'
+                    if state != expected: raise RuntimeError(f'Inconsistent invitation race outcome: {state}')
+                    print('PASS: concurrent invitation '+('cancellation first' if cancellation_first else 'acceptance first'), flush=True)
+                finally:
+                    if first.poll() is None:
+                        first.kill()
+                        first.wait()
+        finally:
+            if first.poll() is None:
+                first.kill()
+                first.wait()
+            first.stdin.close()
+            first.stdout.close()
+
+
 def main():
     # Never run against the ordinary development server or an arbitrary PG target.
     path = sql('postgres', query='SHOW data_directory', capture=True).strip()
@@ -116,6 +183,7 @@ def main():
             print(f'Running {file.name}', flush=True)
             sql(DB, file=file)
         test_concurrent_conversion()
+        test_concurrent_revocation()
         print('PASS: database migrations and regression tests')
     finally:
         sql('postgres', query=f'DROP DATABASE {DB}')
