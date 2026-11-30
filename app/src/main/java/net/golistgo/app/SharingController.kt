@@ -16,8 +16,9 @@ internal class SharingController {
         private set
     var invitationEmail by mutableStateOf("")
     var sendingInvitation by mutableStateOf(false)
+    var managingAccess by mutableStateOf(false)
     val busy: Boolean
-        get() = sendingInvitation || phase == SharingPhase.UPLOADING
+        get() = sendingInvitation || managingAccess || phase == SharingPhase.UPLOADING
 
     fun open(listId: String, local: Boolean) {
         if (busy || this.listId == listId) return

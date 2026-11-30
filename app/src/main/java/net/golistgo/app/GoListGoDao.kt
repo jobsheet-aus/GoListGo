@@ -92,6 +92,53 @@ interface GoListGoDao {
         accountId: String
     )
 
+    @Query("DELETE FROM list_accounts WHERE accountId = :accountId AND listId = :listId")
+    suspend fun deleteListAccount(accountId: String, listId: String)
+
+    @Query("DELETE FROM pending_reorders WHERE accountId = :accountId AND listId = :listId")
+    suspend fun discardListReorders(accountId: String, listId: String)
+
+    @Transaction
+    suspend fun withdrawListAccess(accountId: String, listId: String) {
+        deleteListAccount(accountId, listId)
+        discardListReorders(accountId, listId)
+    }
+
+    @Transaction
+    suspend fun reconcileOnlineMemberships(
+        accountId: String,
+        discovered: List<ListEntity>,
+        previouslyAssociatedIds: Set<String>
+    ) {
+        val accessibleIds = discovered.map { it.id }.toSet()
+        for (listId in previouslyAssociatedIds - accessibleIds) {
+            deleteListAccount(accountId, listId)
+            discardListReorders(accountId, listId)
+        }
+        for (remote in discovered) {
+            val local = loadList(remote.id)
+            // Only verified conversion may associate an existing local list.
+            if (local?.onlineState == "LOCAL") continue
+            if (local == null) {
+                insertList(remote)
+            } else {
+                val newer = remote.updatedAt > local.updatedAt
+                val updated = local.copy(
+                    name = if (newer) remote.name else local.name,
+                    kind = if (newer) remote.kind else local.kind,
+                    position = remote.position,
+                    updatedAt = maxOf(local.updatedAt, remote.updatedAt),
+                    onlineState = remote.onlineState
+                )
+                if (updated != local) updateList(updated)
+            }
+            upsertListAccount(remote.id, accountId, remote.onlineState)
+        }
+    }
+
+    @Query("SELECT listId FROM list_accounts WHERE accountId = :accountId")
+    suspend fun loadAssociatedListIds(accountId: String): List<String>
+
     @Query("SELECT * FROM lists WHERE id = :listId LIMIT 1")
     suspend fun loadList(listId: String): ListEntity?
 

@@ -515,6 +515,49 @@ private fun GoListGoApp(
         }
     }
 
+    val visibleListMutex = remember { Mutex() }
+
+    suspend fun rebuildVisibleLists(accountId: String?, preservedListId: String? = null) =
+        visibleListMutex.withLock {
+            if (authRepository.currentUserId() != accountId) return@withLock
+            val loadedLists = dao.loadVisibleLists(accountId)
+            val loadedItems = loadedLists.associate { it.id to dao.loadItems(it.id) }
+            if (authRepository.currentUserId() != accountId) return@withLock
+            val selection = lists.getOrNull(pagerState.currentPage)?.id ?: preservedListId
+            val index = loadedLists.indexOfFirst { it.id == selection }.coerceAtLeast(0)
+            Snapshot.withMutableSnapshot {
+                lists.clear()
+                lists.addAll(loadedLists)
+                itemsByList.clear()
+                loadedLists.forEach { list ->
+                    itemsByList[list.id] = mutableStateListOf<ItemEntity>().apply {
+                        addAll(loadedItems[list.id].orEmpty())
+                    }
+                }
+            }
+            if (lists.isNotEmpty()) pagerState.requestScrollToPage(index)
+        }
+
+    suspend fun refreshVisibleListSet(preservedListId: String?) {
+        val accountId = authRepository.currentUserId() ?: return
+        listSyncRepository.discoverOnlineLists(dao) {
+            rebuildVisibleLists(accountId, preservedListId)
+        }
+        rebuildVisibleLists(accountId, preservedListId)
+    }
+
+    suspend fun reconcileAccountAccess(accountId: String) {
+        if (authRepository.currentUserId() != accountId) return
+        try {
+            refreshVisibleListSet(store.loadLastActiveListId())
+            if (authRepository.currentUserId() == accountId) onlineDiscoveryGeneration += 1
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Log.w("GoListGoSync", "Account access reconciliation failed", exception)
+        }
+    }
+
     val invitationRefreshMutex = remember { Mutex() }
 
     suspend fun refreshInvitationsForAccount(
@@ -663,70 +706,7 @@ private fun GoListGoApp(
             }
         }
 
-        launch {
-            try {
-                listSyncRepository.discoverOnlineLists(
-                    dao = dao
-                )
-
-                val preservedListId =
-                    lists.getOrNull(
-                        pagerState.currentPage
-                    )?.id
-                        ?: store.loadLastActiveListId()
-
-                val refreshedLists =
-                    dao.loadVisibleLists(accountId)
-
-                val refreshedItems =
-                    refreshedLists.associate { loadedList ->
-                        loadedList.id to
-                            dao.loadItems(loadedList.id)
-                    }
-
-                val currentSelectionId =
-                    lists.getOrNull(pagerState.currentPage)?.id
-                        ?: preservedListId
-
-                val preservedIndex =
-                    currentSelectionId?.let { targetId ->
-                        refreshedLists.indexOfFirst {
-                            it.id == targetId
-                        }.takeIf { it >= 0 }
-                    }
-
-                Snapshot.withMutableSnapshot {
-                    lists.clear()
-                    lists.addAll(refreshedLists)
-
-                    itemsByList.clear()
-
-                    refreshedLists.forEach { loadedList ->
-                        itemsByList[loadedList.id] =
-                            mutableStateListOf<ItemEntity>().apply {
-                                addAll(
-                                    refreshedItems[loadedList.id]
-                                        ?: emptyList()
-                                )
-                            }
-                    }
-                }
-
-                if (lists.isNotEmpty()) {
-                    pagerState.requestScrollToPage(
-                        preservedIndex ?: 0
-                    )
-                }
-
-                onlineDiscoveryGeneration += 1
-            } catch (exception: Exception) {
-                Log.e(
-                    "GoListGoSync",
-                    "Online list discovery failed at startup",
-                    exception
-                )
-            }
-        }
+        launch { reconcileAccountAccess(accountId) }
 
         launch {
             try {
@@ -842,6 +822,43 @@ private fun GoListGoApp(
         }
     }
 
+    LaunchedEffect(activeListRestored, authState.userId, foregroundResumeSignal) {
+        if (!activeListRestored || foregroundResumeSignal <= 1) return@LaunchedEffect
+        val accountId = authState.userId ?: return@LaunchedEffect
+        reconcileAccountAccess(accountId)
+    }
+
+    LaunchedEffect(activeListRestored, authState.userId) {
+        if (!activeListRestored) return@LaunchedEffect
+        val accountId = authState.userId ?: return@LaunchedEffect
+        val client = GoListGoSupabase.client
+        val channel = client.channel("jsimplelist:account:$accountId") { isPrivate = true }
+        val requests = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        try {
+            client.realtime.setAuth()
+            val changes = channel.broadcastFlow<kotlinx.serialization.json.JsonObject>(event = "access_changed")
+            launch { changes.collect { requests.trySend(Unit) } }
+            launch {
+                channel.status.collect { status ->
+                    if (status == io.github.jan.supabase.realtime.RealtimeChannel.Status.SUBSCRIBED) {
+                        requests.trySend(Unit)
+                    }
+                }
+            }
+            channel.subscribe(blockUntilSubscribed = false)
+            for (request in requests) reconcileAccountAccess(accountId)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Log.w("GoListGoSync", "Account subscription failed", exception)
+        } finally {
+            requests.close()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                client.realtime.removeChannel(channel)
+            }
+        }
+    }
+
     val currentRealtimeListId =
         if (activeListRestored && lists.isNotEmpty()) {
             val currentIndex =
@@ -859,9 +876,11 @@ private fun GoListGoApp(
 
     LaunchedEffect(
         currentRealtimeListId,
-        clientInstanceId
+        clientInstanceId,
+        authState.userId
     ) {
         val listId = currentRealtimeListId ?: return@LaunchedEffect
+        val accountId = authState.userId ?: return@LaunchedEffect
 
         val client = GoListGoSupabase.client
 
@@ -903,33 +922,28 @@ private fun GoListGoApp(
                 )
 
                 try {
-                    listSyncRepository.refreshList(
-                        listId = listId,
-                        dao = dao
-                    )
-
-                    val refreshedList =
-                        dao.loadList(listId)
-
-                    if (refreshedList != null) {
-                        val listIndex =
-                            lists.indexOfFirst {
-                                it.id == listId
+                    val snapshot = listSyncRepository.refreshList(listId, dao)
+                    if (authRepository.currentUserId() != accountId) return@collect
+                    if (snapshot.state != "active") {
+                        rebuildVisibleLists(accountId)
+                    } else {
+                        val refreshedList = dao.loadList(listId)
+                        val refreshedItems = dao.loadItems(listId)
+                        if (authRepository.currentUserId() != accountId ||
+                            dao.loadListAccountState(listId, accountId) == null) return@collect
+                        val index = lists.indexOfFirst { it.id == listId }
+                        if (index >= 0 && refreshedList != null) {
+                            lists[index] = refreshedList.copy(onlineState = lists[index].onlineState)
+                            itemsByList[listId]?.apply {
+                                clear()
+                                addAll(refreshedItems)
                             }
-
-                        if (listIndex >= 0) {
-                            lists[listIndex] = refreshedList
                         }
                     }
-
-                    val refreshedItems =
-                        dao.loadItems(listId)
-
-                    itemsByList[listId]?.apply {
-                        clear()
-                        addAll(refreshedItems)
-                    }
+                } catch (exception: CancellationException) {
+                    throw exception
                 } catch (exception: Exception) {
+                    reconcileAccountAccess(accountId)
                     Log.e(
                         "GoListGoSync",
                         "Realtime refresh failed list=$listId",
@@ -976,60 +990,6 @@ private fun GoListGoApp(
     }
     var newListKind by remember { mutableStateOf(ListKind.TODO) }
     var renameListId by remember { mutableStateOf<String?>(null) }
-    suspend fun refreshVisibleListSet(
-        preservedListId: String?
-    ) {
-        val accountId =
-            authRepository.currentUserId()
-                ?: return
-
-        listSyncRepository.discoverOnlineLists(
-            dao = dao
-        )
-
-        val loadedLists =
-            dao.loadVisibleLists(accountId)
-
-        val loadedItems =
-            loadedLists.associate { loadedList ->
-                loadedList.id to dao.loadItems(loadedList.id)
-            }
-
-        val currentSelectionId =
-            lists.getOrNull(pagerState.currentPage)?.id
-                ?: preservedListId
-
-        val preservedIndex =
-            currentSelectionId?.let { targetId ->
-                loadedLists.indexOfFirst {
-                    it.id == targetId
-                }.takeIf { it >= 0 }
-            }
-
-        Snapshot.withMutableSnapshot {
-            lists.clear()
-            lists.addAll(loadedLists)
-
-            itemsByList.clear()
-
-            loadedLists.forEach { loadedList ->
-                itemsByList[loadedList.id] =
-                    mutableStateListOf<ItemEntity>().apply {
-                        addAll(
-                            loadedItems[loadedList.id]
-                                ?: emptyList()
-                        )
-                    }
-            }
-        }
-
-        if (lists.isNotEmpty()) {
-            pagerState.requestScrollToPage(
-                preservedIndex ?: 0
-            )
-        }
-    }
-
     var renameListName by remember {
         mutableStateOf(TextFieldValue(""))
     }
@@ -1152,6 +1112,30 @@ private fun GoListGoApp(
         if (sharingController.listId == listId) {
             sharedListInfoLoading = true
             sharingReloadGeneration += 1
+        }
+    }
+
+    fun manageSharingAccess(listId: String, operation: suspend () -> Unit) {
+        val accountId = authState.userId ?: return
+        if (sharingController.busy || sharingController.listId != listId ||
+            sharingController.phase != SharingPhase.MANAGING ||
+            sharedListInfoLoading || sharedListInfoError != null ||
+            lists.none { it.id == listId && it.onlineState == "ONLINE_OWNER" } ||
+            authRepository.currentUserId() != accountId) return
+        sharingController.managingAccess = true
+        coroutineScope.launch {
+            try {
+                check(authRepository.currentUserId() == accountId)
+                operation()
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.e("GoListGoSharing", "Could not update list access", exception)
+                Toast.makeText(context, "Could not update access. Check sharing details", Toast.LENGTH_LONG).show()
+            } finally {
+                sharingController.managingAccess = false
+                reloadSharingInfo(listId)
+            }
         }
     }
 
@@ -1346,6 +1330,8 @@ private fun GoListGoApp(
 
             dao.loadSendableReorders(accountId)
                 .forEach { queued ->
+                    if (authRepository.currentUserId() != accountId) return@withLock
+                    if (dao.loadListAccountState(queued.listId, accountId) == null) return@forEach
                     if (queued.listId in blockedLists) {
                         return@forEach
                     }
@@ -1409,6 +1395,8 @@ private fun GoListGoApp(
                                 queued.targetOrderJson
                             )
 
+                        if (authRepository.currentUserId() != accountId ||
+                            dao.loadListAccountState(queued.listId, accountId) == null) return@forEach
                         val result =
                             listSyncRepository
                                 .applyOnlineReorder(
@@ -1502,6 +1490,8 @@ private fun GoListGoApp(
                                         )
                                 )
 
+                                if (authRepository.currentUserId() != accountId ||
+                                    dao.loadListAccountState(queued.listId, accountId) == null) return@forEach
                                 val retryResult =
                                     listSyncRepository
                                         .applyOnlineReorder(
@@ -1705,63 +1695,7 @@ private fun GoListGoApp(
             accountId
         )
 
-        // The drain may have merged fresh authoritative item
-        // state after clearing an outbox. Rebuild visible state
-        // from Room so Compose reflects that reconciliation.
-        val preservedListId =
-            lists.getOrNull(
-                pagerState.currentPage
-            )?.id
-                ?: store.loadLastActiveListId()
-
-        val refreshedLists =
-            dao.loadVisibleLists(
-                accountId
-            )
-
-        val refreshedItems =
-            refreshedLists.associate { loadedList ->
-                loadedList.id to
-                    dao.loadItems(
-                        loadedList.id
-                    )
-            }
-
-        val currentSelectionId =
-            lists.getOrNull(pagerState.currentPage)?.id
-                ?: preservedListId
-
-        val preservedIndex =
-            currentSelectionId?.let { targetId ->
-                refreshedLists.indexOfFirst {
-                    it.id == targetId
-                }.takeIf { it >= 0 }
-            }
-
-        Snapshot.withMutableSnapshot {
-            lists.clear()
-            lists.addAll(
-                refreshedLists
-            )
-
-            itemsByList.clear()
-
-            refreshedLists.forEach { loadedList ->
-                itemsByList[loadedList.id] =
-                    mutableStateListOf<ItemEntity>().apply {
-                        addAll(
-                            refreshedItems[loadedList.id]
-                                ?: emptyList()
-                        )
-                    }
-            }
-        }
-
-        if (lists.isNotEmpty()) {
-            pagerState.requestScrollToPage(
-                preservedIndex ?: 0
-            )
-        }
+        rebuildVisibleLists(accountId, store.loadLastActiveListId())
     }
 
     LaunchedEffect(fontScale) {
@@ -2068,9 +2002,7 @@ private fun GoListGoApp(
                             }
                         }
                         try {
-                            listSyncRepository.discoverOnlineLists(
-                                dao = dao
-                            )
+                            refreshVisibleListSet(store.loadLastActiveListId())
 
                             store.saveActivePushUserId(
                                 authRepository.currentUserId()
@@ -2100,21 +2032,7 @@ private fun GoListGoApp(
 
 
 
-                            val loadedLists =
-                                dao.loadVisibleLists(
-                                    authRepository.currentUserId()
-                                )
-
-                            lists.clear()
-                            itemsByList.clear()
-
-                            loadedLists.forEach { list ->
-                                lists.add(list)
-                                itemsByList[list.id] =
-                                    mutableStateListOf<ItemEntity>().apply {
-                                        addAll(dao.loadItems(list.id))
-                                    }
-                            }
+                            rebuildVisibleLists(signedInAccountId)
                         } catch (exception: Exception) {
                             Log.e(
                                 "GoListGoSync",
@@ -2298,23 +2216,7 @@ private fun GoListGoApp(
                                         )
                                     }
 
-                                    val loadedLists =
-                                        listSyncRepository.discoverOnlineLists(
-                                            dao = dao
-                                        )
-
-                                    lists.clear()
-                                    itemsByList.clear()
-
-                                    loadedLists.forEach { list ->
-                                        lists.add(list)
-                                        itemsByList[list.id] =
-                                            mutableStateListOf<ItemEntity>().apply {
-                                                addAll(
-                                                    dao.loadItems(list.id)
-                                                )
-                                            }
-                                    }
+                                    refreshVisibleListSet(acceptedListId)
 
                                     pendingInvitations.remove(invitation)
 
@@ -4018,6 +3920,16 @@ private fun GoListGoApp(
                         onEmailChange = { sharingController.invitationEmail = it },
                         onClose = sharingController::close,
                         onReload = { reloadSharingInfo(list.id) },
+                        onCancelInvitation = { invitationId ->
+                            if (info?.pendingInvitations?.any { it.id == invitationId } == true) {
+                                manageSharingAccess(list.id) { sharingRepository.cancelInvitation(list.id, invitationId) }
+                            }
+                        },
+                        onRemoveMember = { userId ->
+                            if (info?.members?.any { it.userId == userId && it.role == "member" } == true && userId != authState.userId) {
+                                manageSharingAccess(list.id) { sharingRepository.removeMember(list.id, userId) }
+                            }
+                        },
                         onSendInvitation = sendInvitation@{
                             if (sharingController.busy || !authState.isSignedIn ||
                                 list.onlineState != "ONLINE_OWNER" || sharedListInfoLoading ||

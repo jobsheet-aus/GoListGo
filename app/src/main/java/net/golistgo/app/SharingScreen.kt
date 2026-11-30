@@ -13,6 +13,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,11 +43,41 @@ internal fun SharingScreen(
     onEmailChange: (String) -> Unit,
     onClose: () -> Unit,
     onReload: () -> Unit,
-    onSendInvitation: () -> Unit
+    onSendInvitation: () -> Unit,
+    onCancelInvitation: (String) -> Unit,
+    onRemoveMember: (String) -> Unit
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val isOwner = list.onlineState == "ONLINE_OWNER"
+    var pendingCancellation by remember(list.id, authState.userId) { mutableStateOf<SentInvitationSummary?>(null) }
+    var pendingRemoval by remember(list.id, authState.userId) { mutableStateOf<SharedListMember?>(null) }
+    val canManage = isOwner && authState.isSignedIn && !busy &&
+        !sharedListInfoLoading && sharedListInfoError == null && info != null
+    pendingCancellation?.let { invitation ->
+        AlertDialog(
+            onDismissRequest = { pendingCancellation = null },
+            title = { Text("Cancel invitation") },
+            text = { Text("Cancel the invitation to ${invitation.invitedEmail}? They will no longer be able to accept it.") },
+            confirmButton = { TextButton(enabled = canManage, onClick = {
+                pendingCancellation = null
+                onCancelInvitation(invitation.id)
+            }) { Text("Cancel invitation") } },
+            dismissButton = { TextButton(onClick = { pendingCancellation = null }) { Text("Keep invitation") } }
+        )
+    }
+    pendingRemoval?.let { member ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoval = null },
+            title = { Text("Remove member") },
+            text = { Text("Remove ${member.displayName}'s access to this list?") },
+            confirmButton = { TextButton(enabled = canManage, onClick = {
+                pendingRemoval = null
+                onRemoveMember(member.userId)
+            }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text("Keep member") } }
+        )
+    }
     val email = invitationEmail.trim().lowercase()
     val duplicateMember = info?.members?.any {
         it.email?.trim()?.equals(email, ignoreCase = true) == true
@@ -197,6 +230,11 @@ internal fun SharingScreen(
                                             )
                                         }
                                     }
+                                    if (isOwner && member.role == "member" && member.userId != authState.userId) {
+                                        TextButton(enabled = canManage, onClick = { pendingRemoval = member }) {
+                                            Text("Remove")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -206,10 +244,12 @@ internal fun SharingScreen(
                     Spacer(Modifier.height(20.dp))
                     Text("Pending invitations", fontWeight = FontWeight.SemiBold)
                     info.pendingInvitations.forEach { pending ->
-                        Text(
-                            pending.invitedEmail,
-                            modifier = Modifier.padding(vertical = 6.dp)
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(pending.invitedEmail, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
+                            TextButton(enabled = canManage, onClick = { pendingCancellation = pending }) {
+                                Text("Cancel")
+                            }
+                        }
                     }
                 }
                 if (isOwner && authState.isSignedIn) {
@@ -258,7 +298,7 @@ internal fun SharingScreen(
                             onClick = {
                                 onSendInvitation()
                             }
-                        ) { Text(if (busy) "Sending" else "Send invitation") }
+                        ) { Text("Send invitation") }
                     }
                 }
             }

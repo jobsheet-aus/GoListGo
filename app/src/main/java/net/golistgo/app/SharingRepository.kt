@@ -65,6 +65,20 @@ class SharingRepository(
     private val profileRepository: ProfileRepository,
     private val client: SupabaseClient = GoListGoSupabase.client
 ) {
+    suspend fun cancelInvitation(listId: String, invitationId: String) {
+        client.postgrest.rpc("cancel_list_invitation", buildJsonObject {
+            put("target_list_id", listId)
+            put("target_invitation_id", invitationId)
+        })
+    }
+
+    suspend fun removeMember(listId: String, userId: String) {
+        client.postgrest.rpc("remove_list_member", buildJsonObject {
+            put("target_list_id", listId)
+            put("target_user_id", userId)
+        })
+    }
+
     suspend fun loadSharedListInfo(
         listId: String
     ): SharedListInfo {

@@ -9,6 +9,7 @@ import {
   browserClientInstanceId,
   supabase,
 } from './lib/supabase'
+import { isCurrentRequest, isWithdrawnSnapshot } from './accessReconciliation'
 import './App.css'
 
 type AuthStep = 'email' | 'code'
@@ -115,111 +116,123 @@ function App() {
   const [newListKind, setNewListKind] = useState('TODO')
   const [listCreating, setListCreating] = useState(false)
   const cancelListRenameRef = useRef(false)
+  const accountRef = useRef<string | null>(null)
+  const accountGeneration = useRef(0)
+  const discoveryRequest = useRef(0)
+  const snapshotRequest = useRef(0)
+  const selectedListRef = useRef<string | null>(null)
+  const accessibleIds = useRef<Set<string> | null>(null)
+  const accountId = session?.user.id ?? null
 
-  useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
-      setAuthReady(true)
-    })
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession)
-
-      if (!nextSession) {
-        setOnlineLists([])
-        setSelectedSnapshot(null)
-      }
-
-      setAuthReady(true)
-    })
-
-    return () => {
-      subscription.unsubscribe()
-    }
+  const closeOnlineList = useCallback(() => {
+    selectedListRef.current = null
+    snapshotRequest.current += 1
+    setSelectedSnapshot(null)
+    setSnapshotLoading(false)
+    setEditingItemId(null)
+    setEditingListName(false)
+    setEditDescription('')
+    setEditQuantity('1')
+    setEditListName('')
+    setNewItemDescription('')
+    setNewItemQuantity('1')
   }, [])
 
   useEffect(() => {
-    if (session) {
-      void loadOnlineLists(session.user.id)
+    let active = true
+    let receivedAuthEvent = false
+    function applySession(nextSession: Session | null) {
+      if (!active) return
+      const nextAccount = nextSession?.user.id ?? null
+      if (accountRef.current !== nextAccount) {
+        accountRef.current = nextAccount
+        accountGeneration.current += 1
+        discoveryRequest.current += 1
+        accessibleIds.current = null
+        closeOnlineList()
+        setOnlineLists([])
+        setListsLoading(false)
+        setListCreating(false)
+        setCreatingList(false)
+        setMessage('')
+      }
+      setSession(nextSession)
+      setAuthReady(true)
     }
-  }, [session])
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event, nextSession) => {
+        receivedAuthEvent = true
+        applySession(nextSession)
+      },
+    )
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!receivedAuthEvent) applySession(data.session)
+    })
+    return () => {
+      active = false
+      accountGeneration.current += 1
+      discoveryRequest.current += 1
+      snapshotRequest.current += 1
+      subscription.unsubscribe()
+    }
+  }, [closeOnlineList])
 
-
-
-  async function loadOnlineLists(userId: string) {
+  const loadOnlineLists = useCallback(async (userId: string) => {
+    if (accountRef.current !== userId) return
+    const generation = accountGeneration.current
+    const request = ++discoveryRequest.current
     setListsLoading(true)
-    setMessage('')
-
-    const {
-      data: memberships,
-      error: membershipsError,
-    } = await supabase
-      .from('list_members')
-      .select('list_id, role, position')
-      .eq('user_id', userId)
-      .is('removed_at', null)
-      .order('position')
-
-    if (membershipsError) {
-      setListsLoading(false)
-      setMessage(membershipsError.message)
-      return
-    }
-
-    if (!memberships || memberships.length === 0) {
-      setOnlineLists([])
-      setListsLoading(false)
-      return
-    }
-
-    const listIds =
-      memberships.map((membership) => membership.list_id)
-
-    const {
-      data: lists,
-      error: listsError,
-    } = await supabase
-      .from('lists')
-      .select('id, name, kind')
-      .in('id', listIds)
-      .is('deleted_at', null)
-
-    if (listsError) {
-      setListsLoading(false)
-      setMessage(listsError.message)
-      return
-    }
-
-    const listsById =
-      new Map(
-        (lists ?? []).map((list) => [
-          list.id,
-          list,
-        ]),
-      )
-
-    const loadedLists =
-      memberships.flatMap((membership) => {
-        const list = listsById.get(membership.list_id)
-
-        if (!list) {
-          return []
-        }
-
-        return [{
-          id: list.id,
-          name: list.name,
-          kind: list.kind,
-          role: membership.role,
-          position: membership.position,
-        }]
-      })
-
-    setOnlineLists(loadedLists)
+    const { data, error } = await supabase.rpc('get_my_online_lists')
+    if (!isCurrentRequest(userId, generation, request, accountRef.current,
+        accountGeneration.current, discoveryRequest.current)) return
     setListsLoading(false)
-  }
+    if (error) {
+      setMessage(error.message)
+      return
+    }
+    if (!Array.isArray(data)) {
+      setMessage('Could not verify online lists')
+      return
+    }
+    const loadedLists = data as OnlineList[]
+    const ids = new Set(loadedLists.map(list => list.id))
+    accessibleIds.current = ids
+    if (selectedListRef.current && !ids.has(selectedListRef.current)) {
+      closeOnlineList()
+    }
+    setOnlineLists(loadedLists)
+  }, [closeOnlineList])
+
+  useEffect(() => {
+    if (!accountId) return
+    let cancelled = false
+    const reconcile = () => {
+      if (!cancelled) void loadOnlineLists(accountId)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') reconcile()
+    }
+    const channel = supabase.channel(`jsimplelist:account:${accountId}`, {
+      config: { private: true },
+    }).on('broadcast', { event: 'access_changed' }, reconcile)
+    // Auth is managed by the Supabase client; explicitly initialise it before joining.
+    void supabase.realtime.setAuth().then(() => {
+      if (!cancelled) channel.subscribe(status => {
+        if (status === 'SUBSCRIBED') reconcile()
+      })
+    }).catch((error: unknown) => {
+      if (!cancelled) setMessage(error instanceof Error ? error.message : 'Could not start account sync')
+    })
+    reconcile()
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('online', reconcile)
+    return () => {
+      cancelled = true
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('online', reconcile)
+      void supabase.removeChannel(channel)
+    }
+  }, [accountId, loadOnlineLists])
 
   async function createOnlineList() {
     if (!session || listCreating) {
@@ -232,6 +245,8 @@ function App() {
       return
     }
 
+    const creationAccount = session.user.id
+    const creationGeneration = accountGeneration.current
     const listId = crypto.randomUUID()
     const now = new Date().toISOString()
     const nextPosition =
@@ -254,6 +269,7 @@ function App() {
       },
     )
 
+    if (accountRef.current !== creationAccount || accountGeneration.current !== creationGeneration) return
     setListCreating(false)
 
     if (error) {
@@ -265,7 +281,8 @@ function App() {
     setNewListName('')
     setNewListKind('TODO')
 
-    await loadOnlineLists(session.user.id)
+    await loadOnlineLists(creationAccount)
+    if (accountRef.current !== creationAccount || accountGeneration.current !== creationGeneration) return
     await openOnlineList(listId)
   }
 
@@ -324,7 +341,7 @@ function App() {
     setEditingListName(false)
     setEditListName('')
 
-    await openOnlineList(list.id)
+    await openOnlineList(list.id, true)
 
     if (session) {
       await loadOnlineLists(session.user.id)
@@ -359,7 +376,7 @@ function App() {
       return
     }
 
-    await openOnlineList(item.list_id)
+    await openOnlineList(item.list_id, true)
   }
 
   async function uncheckAllItems() {
@@ -403,7 +420,7 @@ function App() {
       return
     }
 
-    await openOnlineList(list.id)
+    await openOnlineList(list.id, true)
   }
 
   function startEditingItem(
@@ -475,7 +492,7 @@ function App() {
     }
 
     cancelEditingItem()
-    await openOnlineList(item.list_id)
+    await openOnlineList(item.list_id, true)
   }
 
   async function deleteOnlineItem(item: OnlineItemSnapshot) {
@@ -498,7 +515,7 @@ function App() {
       cancelEditingItem()
     }
 
-    await openOnlineList(item.list_id)
+    await openOnlineList(item.list_id, true)
   }
 
   async function deleteAllOnlineItems() {
@@ -537,7 +554,7 @@ function App() {
     }
 
     cancelEditingItem()
-    await openOnlineList(list.id)
+    await openOnlineList(list.id, true)
   }
 
   async function addOnlineItem() {
@@ -605,104 +622,77 @@ function App() {
       setNewItemQuantity('1')
     }
 
-    await openOnlineList(list.id)
+    await openOnlineList(list.id, true)
   }
 
   const openOnlineList = useCallback(
-    async (listId: string) => {
+    async (listId: string, refreshOnly = false) => {
+      if (!accountId || accountRef.current !== accountId) return
+      if (refreshOnly && selectedListRef.current !== listId) return
+      if (accessibleIds.current && !accessibleIds.current.has(listId)) return
+      if (!refreshOnly && selectedListRef.current !== listId) closeOnlineList()
+      const generation = accountGeneration.current
+      const request = ++snapshotRequest.current
+      selectedListRef.current = listId
       setSnapshotLoading(true)
-      setMessage('')
-
-      const {
-        data,
-        error,
-      } = await supabase.rpc(
-        'get_list_sync_snapshot',
-        {
-          target_list_id: listId,
-        },
-      )
-
+      const { data, error } = await supabase.rpc('get_list_sync_snapshot', {
+        target_list_id: listId,
+      })
+      if (!isCurrentRequest(accountId, generation, request, accountRef.current,
+          accountGeneration.current, snapshotRequest.current) || selectedListRef.current !== listId) return
       setSnapshotLoading(false)
-
       if (error) {
         setMessage(error.message)
+        // A transport failure is not proof that membership has been withdrawn.
+        await loadOnlineLists(accountId)
         return
       }
-
-      const snapshot = data as ListSyncSnapshot
-
-      if (snapshot.state !== 'active' || !snapshot.list) {
+      const snapshot = data as ListSyncSnapshot | null
+      if (snapshot && isWithdrawnSnapshot(snapshot.state)) {
+        // Invalidate discovery started before this authoritative withdrawal.
+        discoveryRequest.current += 1
+        accessibleIds.current?.delete(listId)
+        closeOnlineList()
+        setOnlineLists(previous => previous.filter(list => list.id !== listId))
         setMessage('List is no longer available')
+        await loadOnlineLists(accountId)
         return
       }
-
+      if (!snapshot || snapshot.state !== 'active' || snapshot.list?.id !== listId) {
+        setMessage('Could not verify list contents')
+        return
+      }
+      if (accessibleIds.current && !accessibleIds.current.has(listId)) return
+      setMessage('')
       setSelectedSnapshot(snapshot)
     },
-    [],
+    [accountId, closeOnlineList, loadOnlineLists],
   )
 
   useEffect(() => {
     const listId = selectedSnapshot?.list?.id
-
-    if (!session || !listId) {
-      return
-    }
-
+    if (!accountId || !listId) return
     let cancelled = false
-
-    const channel = supabase
-      .channel(
-        `jsimplelist:list:${listId}`,
-        {
-          config: {
-            private: true,
-          },
-        },
-      )
-      .on(
-        'broadcast',
-        {
-          event: 'list_changed',
-        },
-        ({ payload }) => {
-          if (
-            payload?.origin_client_id ===
-            browserClientInstanceId
-          ) {
-            return
-          }
-
-          void openOnlineList(listId)
-        },
-      )
-
-    void supabase.realtime
-      .setAuth(session.access_token)
-      .then(() => {
-        if (!cancelled) {
-          channel.subscribe()
-        }
+    const refresh = () => {
+      if (!cancelled) void openOnlineList(listId, true)
+    }
+    const channel = supabase.channel(`jsimplelist:list:${listId}`, {
+      config: { private: true },
+    }).on('broadcast', { event: 'list_changed' }, ({ payload }) => {
+      if (payload?.origin_client_id !== browserClientInstanceId) refresh()
+    })
+    void supabase.realtime.setAuth().then(() => {
+      if (!cancelled) channel.subscribe(status => {
+        if (status === 'SUBSCRIBED') refresh()
       })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setMessage(
-            error instanceof Error
-              ? error.message
-              : 'Could not start realtime sync',
-          )
-        }
-      })
-
+    }).catch((error: unknown) => {
+      if (!cancelled) setMessage(error instanceof Error ? error.message : 'Could not start realtime sync')
+    })
     return () => {
       cancelled = true
       void supabase.removeChannel(channel)
     }
-  }, [
-    session,
-    selectedSnapshot?.list?.id,
-    openOnlineList,
-  ])
+  }, [accountId, selectedSnapshot?.list?.id, openOnlineList])
 
   async function requestOtp() {
     const trimmedEmail = email.trim()
@@ -914,7 +904,7 @@ function App() {
             <button
               type="button"
               className="secondary-button compact-button"
-              onClick={() => setSelectedSnapshot(null)}
+              onClick={closeOnlineList}
             >
               Lists
             </button>

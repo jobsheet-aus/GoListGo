@@ -11,6 +11,10 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.put
 import java.time.Instant
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Serializable
 private data class OnlineItemInsert(
@@ -173,6 +177,9 @@ data class ApplyOnlineReorderResult(
 class ListSyncRepository(
     private val client: SupabaseClient = GoListGoSupabase.client
 ) {
+    private val discoveryMutex = Mutex()
+    private val snapshotMutex = Mutex()
+
     suspend fun makeListOnline(
         list: ListEntity,
         items: List<ItemEntity>,
@@ -363,107 +370,50 @@ class ListSyncRepository(
     }
 
     suspend fun discoverOnlineLists(
-        dao: GoListGoDao
-    ): List<ListEntity> {
-        requireSignedIn()
-
-        val accountId =
-            checkNotNull(
-                client.auth.currentSessionOrNull()?.user?.id
-            ) {
-                "Not signed in"
-            }
-
-        val discoveredLists =
-            client.postgrest
-                .rpc(
-                    function = "get_my_online_lists"
-                )
+        dao: GoListGoDao,
+        accountId: String = checkNotNull(client.auth.currentSessionOrNull()?.user?.id),
+        onMembershipsReconciled: suspend () -> Unit = {}
+    ): List<ListEntity> = discoveryMutex.withLock {
+        val discovered = snapshotMutex.withLock {
+            check(client.auth.currentSessionOrNull()?.user?.id == accountId)
+            val previouslyAssociatedIds = dao.loadAssociatedListIds(accountId).toSet()
+            val discovered = client.postgrest.rpc(function = "get_my_online_lists")
                 .decodeAs<List<OnlineListDiscovery>>()
-
-        dao.deleteListAccountsForAccount(accountId)
-
-        discoveredLists.forEach { discovered ->
-            val onlineState =
-                when (discovered.role) {
-                    "owner" -> "ONLINE_OWNER"
-                    "member" -> "ONLINE_MEMBER"
-                    else -> error(
-                        "Unknown online list role: ${discovered.role}"
-                    )
-                }
-
-            val remoteCreatedAt =
-                Instant.parse(discovered.createdAt).toEpochMilli()
-            val remoteUpdatedAt =
-                Instant.parse(discovered.updatedAt).toEpochMilli()
-
-            val localList = dao.loadList(discovered.id)
-            // A matching local UUID may be an interrupted legacy upload or an
-            // unacknowledged atomic conversion. Only explicit verified conversion
-            // may establish ownership of that local copy.
-            if (localList?.onlineState == "LOCAL") return@forEach
-
-            if (localList == null) {
-                dao.insertList(
+                .map { remote ->
                     ListEntity(
-                        id = discovered.id,
-                        name = discovered.name,
-                        kind = discovered.kind,
-                        position = discovered.position,
-                        createdAt = remoteCreatedAt,
-                        updatedAt = remoteUpdatedAt,
-                        onlineState = onlineState
+                        id = remote.id,
+                        name = remote.name,
+                        kind = remote.kind,
+                        position = remote.position,
+                        createdAt = Instant.parse(remote.createdAt).toEpochMilli(),
+                        updatedAt = Instant.parse(remote.updatedAt).toEpochMilli(),
+                        onlineState = when (remote.role) {
+                            "owner" -> "ONLINE_OWNER"
+                            "member" -> "ONLINE_MEMBER"
+                            else -> error("Unknown online list role: ${remote.role}")
+                        }
                     )
-                )
-            } else {
-                val remoteMetadataIsNewer =
-                    remoteUpdatedAt > localList.updatedAt
-
-                val updatedList =
-                    localList.copy(
-                        name =
-                            if (remoteMetadataIsNewer) {
-                                discovered.name
-                            } else {
-                                localList.name
-                            },
-                        kind =
-                            if (remoteMetadataIsNewer) {
-                                discovered.kind
-                            } else {
-                                localList.kind
-                            },
-                        position = discovered.position,
-                        updatedAt =
-                            maxOf(
-                                localList.updatedAt,
-                                remoteUpdatedAt
-                            ),
-                        onlineState = onlineState
-                    )
-
-                if (updatedList != localList) {
-                    dao.updateList(updatedList)
                 }
+            check(client.auth.currentSessionOrNull()?.user?.id == accountId)
+            dao.reconcileOnlineMemberships(accountId, discovered, previouslyAssociatedIds)
+            discovered
+        }
+        check(client.auth.currentSessionOrNull()?.user?.id == accountId)
+        onMembershipsReconciled()
+
+        for (remote in discovered) {
+            check(client.auth.currentSessionOrNull()?.user?.id == accountId)
+            if (dao.loadListAccountState(remote.id, accountId) == null) continue
+            try {
+                refreshList(remote.id, dao, accountId)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.w("GoListGoSync", "Content refresh failed list=${remote.id}", exception)
             }
-
-            dao.upsertListAccount(
-                listId = discovered.id,
-                accountId = accountId,
-                onlineState = onlineState
-            )
         }
-
-        discoveredLists.forEach { discovered ->
-            if (dao.loadList(discovered.id)?.onlineState == "LOCAL") return@forEach
-            refreshList(
-                listId = discovered.id,
-                dao = dao
-            )
-        }
-
-        return dao.loadVisibleLists(accountId)
+        check(client.auth.currentSessionOrNull()?.user?.id == accountId)
+        dao.loadVisibleLists(accountId)
     }
 
     suspend fun loadSnapshot(listId: String): ListSyncSnapshot {
@@ -481,13 +431,19 @@ class ListSyncRepository(
 
     suspend fun refreshList(
         listId: String,
-        dao: GoListGoDao
-    ): ListSyncSnapshot {
+        dao: GoListGoDao,
+        accountId: String = checkNotNull(client.auth.currentSessionOrNull()?.user?.id)
+    ): ListSyncSnapshot = snapshotMutex.withLock {
+        check(client.auth.currentSessionOrNull()?.user?.id == accountId)
         val snapshot = loadSnapshot(listId)
+        check(client.auth.currentSessionOrNull()?.user?.id == accountId)
+        check(dao.loadListAccountState(listId, accountId) != null)
 
-        check(snapshot.state == "active") {
-            "List is no longer active"
+        if (snapshot.state in setOf("removed", "deleted", "not_found")) {
+            dao.withdrawListAccess(accountId, listId)
+            return@withLock snapshot
         }
+        check(snapshot.state == "active") { "Unexpected snapshot state: ${snapshot.state}" }
 
         val remoteList =
             checkNotNull(snapshot.list) {
@@ -533,12 +489,9 @@ class ListSyncRepository(
                 )
             }
 
-        val accountId =
-            client.auth.currentSessionOrNull()?.user?.id
-
+        check(client.auth.currentSessionOrNull()?.user?.id == accountId)
         val hasUnresolvedReorder =
-            accountId != null &&
-                dao.loadListReorders(
+            dao.loadListReorders(
                     listId = listId,
                     accountId = accountId
                 ).isNotEmpty()
@@ -550,7 +503,7 @@ class ListSyncRepository(
             )
         }
 
-        return snapshot
+        snapshot
     }
 
     private fun requireSignedIn() {

@@ -40,6 +40,19 @@ class SharingWorkflowTest {
         assertFalse(controller.sendingInvitation)
     }
 
+    @Test fun accessManagementPreventsChangingSharingTarget() {
+        val controller = SharingController()
+        controller.open("online", false)
+        controller.managingAccess = true
+        assertTrue(controller.busy)
+        controller.open("other", false)
+        assertEquals("online", controller.listId)
+        controller.managingAccess = false
+        assertFalse(controller.busy)
+        controller.open("other", false)
+        assertEquals("other", controller.listId)
+    }
+
     @Test fun existingOnlineListSkipsConversion() {
         val controller = SharingController()
         controller.open("online", false)
