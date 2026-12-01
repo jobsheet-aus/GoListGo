@@ -5,9 +5,9 @@ create temporary table revocation_fixture (
 );
 insert into revocation_fixture select gen_random_uuid(), gen_random_uuid(),
     gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid();
-insert into auth.users(id,email)
-select owner_id,owner_id::text||'@example.invalid' from revocation_fixture
-union all select member_id,member_id::text||'@example.invalid' from revocation_fixture;
+insert into auth.users(id,email,email_confirmed_at)
+select owner_id,owner_id::text||'@example.invalid',now() from revocation_fixture
+union all select member_id,member_id::text||'@example.invalid',now() from revocation_fixture;
 grant select on revocation_fixture to authenticated;
 set local role authenticated;
 do $$

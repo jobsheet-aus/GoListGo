@@ -114,7 +114,7 @@ def test_concurrent_revocation():
         def identity(user):
             claims = json.dumps({'sub': user, 'email': user+'@example.invalid'})
             return f"SET ROLE authenticated; SET request.jwt.claims = '{claims}';"
-        sql(DB, query=f"INSERT INTO auth.users(id,email) VALUES ('{owner}','{owner}@example.invalid'),('{member}','{member}@example.invalid')")
+        sql(DB, query=f"INSERT INTO auth.users(id,email,email_confirmed_at) VALUES ('{owner}','{owner}@example.invalid',now()),('{member}','{member}@example.invalid',now())")
         sql(DB, query=identity(owner)+f"SELECT jsimplelist.create_online_list_atomic('{list_id}','Race','TODO',0,now(),now(),'[]'::jsonb,'{client}');")
         invitation = sql(DB, query=identity(owner)+f"SELECT jsimplelist.replace_list_invitation('{list_id}','{member}@example.invalid');", capture=True).strip()
         uuid.UUID(invitation)

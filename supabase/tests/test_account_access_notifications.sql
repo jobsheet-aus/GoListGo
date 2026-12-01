@@ -14,9 +14,9 @@ begin
     select * into f from access_notification_fixture;
     owner_topic := 'jsimplelist:account:' || f.owner_id::text;
     member_topic := 'jsimplelist:account:' || f.member_id::text;
-    insert into auth.users(id,email) values
-        (f.owner_id, f.owner_id::text || '@example.invalid'),
-        (f.member_id, f.member_id::text || '@example.invalid');
+    insert into auth.users(id,email,email_confirmed_at) values
+        (f.owner_id, f.owner_id::text || '@example.invalid',now()),
+        (f.member_id, f.member_id::text || '@example.invalid',now());
     perform set_config('request.jwt.claims', jsonb_build_object('sub',f.owner_id,'email',f.owner_id::text||'@example.invalid')::text,true);
     perform jsimplelist.create_online_list_atomic(f.list_id,'Access notifications','TODO',0,now(),now(),'[]'::jsonb,gen_random_uuid());
     if not exists(select 1 from realtime.messages where topic=owner_topic and event='access_changed') then

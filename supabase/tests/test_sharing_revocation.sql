@@ -11,7 +11,7 @@ declare
     owner_email text := owner_id::text || '@example.invalid';
     outsider_email text := outsider_id::text || '@example.invalid';
 begin
-    insert into auth.users(id,email) values (owner_id,owner_email),(member_id,member_email),(outsider_id,outsider_email);
+    insert into auth.users(id,email,email_confirmed_at) values (owner_id,owner_email,now()),(member_id,member_email,now()),(outsider_id,outsider_email,now());
     perform set_config('request.jwt.claims',jsonb_build_object('sub',owner_id,'email',owner_email)::text,true);
     perform jsimplelist.create_online_list_atomic(list_id,'Revocation test','TODO',0,now(),now(),'[]'::jsonb,gen_random_uuid());
     perform jsimplelist.create_online_list_atomic(other_list_id,'Other list','TODO',1,now(),now(),'[]'::jsonb,gen_random_uuid());
