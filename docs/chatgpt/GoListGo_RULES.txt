@@ -1,5 +1,5 @@
 GoListGo durable working rules
-Updated: 2026-11-29
+Updated: 2026-12-01
 
 REPOSITORY AND SHELL
 --------------------
@@ -82,6 +82,23 @@ DATABASE / SUPABASE
 - Do not invent security-sensitive mechanisms when Supabase already provides an appropriate authenticated primitive.
 - Canonical database changes use timestamped files in `supabase/migrations` and are applied with the Supabase CLI migration workflow; invoke the project Supabase CLI through `npx supabase ...` rather than assuming a globally installed `supabase` executable. Avoid routine ad-hoc SQL Editor changes when a migration is appropriate.
 
+DESIGN PHILOSOPHY
+-----------------
+- Prefer the simplest reliable solution to every task across UX, architecture, authentication, synchronisation, database, infrastructure and maintenance.
+- Treat unnecessary complexity as a defect. Avoid special cases, speculative features and abstractions without demonstrated benefit.
+- Maintain one authoritative source of business rules and configuration. Prefer consistent cross-platform behaviour.
+- Remove obsolete mechanisms deliberately instead of accumulating compatibility workarounds indefinitely.
+- Simplicity must preserve genuine security, data integrity, account isolation and offline reliability.
+
+BROWSER-FIRST DEVELOPMENT
+-------------------------
+- Develop, refine and test online functionality in React/TypeScript first, then bring native Android into functional alignment in cohesive batches.
+- The browser application is a complete application in its own right, not a secondary Android interface.
+- Retain native Kotlin, Room, offline capabilities and native interactions; do not replace Android with a WebView wrapper.
+- Both clients use the same authoritative Supabase backend and business rules.
+- Prefer two independent desktop browser sessions for sharing integration tests before undertaking equivalent Android testing.
+- Maintain a single feature register distinguishing implementation, automated tests, practical verification and intentional platform differences.
+
 PRODUCT / UX
 ------------
 - GoListGo is local-first; local-only use remains account-free.
@@ -91,10 +108,10 @@ PRODUCT / UX
 - Use Email address rather than ambiguous Email.
 - User-facing informational phrases generally omit trailing full stops.
 - Important onboarding/sharing flows should minimise unnecessary typing, repeated authentication and unexplained transitions.
-- Do not require a legitimate GREEN invitation recipient to return to the same mailbox for a redundant second verification step after opening the purpose-specific invitation; the accepted common path is handoff page -> deliberate Join.
+- Invitation redesign direction (not yet implemented): email every recipient regardless of existing account or Android registration; push may supplement email, and pending invitations must be actionable in both clients. Review and remove unnecessary recipient classification and reminder machinery. Use an existing matching authenticated session where appropriate, otherwise authenticate securely. Do not extend invitation-token account bootstrap to existing accounts without a deliberate security review.
 - A technically functioning workflow is not considered complete if the recipient experience remains confusing or unnecessarily frictious.
 - Security and low-friction UX should be designed together rather than traded casually against each other.
-- Sharing notifications have one user-visible path: FCM/Android system notifications. Do not add a second automatic in-app sharing-update notification mechanism as fallback for users who deny Android notification permission. Pending invitation dialogs are actionable application state and are separate from notification delivery.
+- Android sharing push notifications use FCM/Android system notifications. Do not add duplicate automatic in-app sharing-update notifications. Pending invitations are actionable application state and are separate from notification delivery. Invitation emails are the intended consistent delivery channel.
 
 PROJECT DOCUMENT MODEL
 ----------------------
