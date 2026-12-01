@@ -1,11 +1,11 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-type FirebaseServiceAccount = {
-    project_id: string;
-    client_email: string;
-    private_key: string;
-    token_uri?: string;
-};
+import {
+    type FirebaseServiceAccount,
+    decodeBase64Json,
+    createGoogleAccessToken,
+    sendFirebaseDataMessage,
+} from "../_shared/firebase.ts";
 
 type PushOutboxRow = {
     id: string;
@@ -23,235 +23,25 @@ type PushDevice = {
     firebase_installation_id: string;
 };
 
-function base64UrlEncodeBytes(
-    bytes: Uint8Array
-): string {
-    let binary = "";
-
-    for (const byte of bytes) {
-        binary += String.fromCharCode(byte);
-    }
-
-    return btoa(binary)
-        .replace(/\+/g, "-")
-        .replace(/\//g, "_")
-        .replace(/=+$/g, "");
-}
-
-function base64UrlEncodeText(
-    value: string
-): string {
-    return base64UrlEncodeBytes(
-        new TextEncoder().encode(value)
-    );
-}
-
-function decodeBase64Json(
-    encoded: string
-): FirebaseServiceAccount {
-    const json =
-        new TextDecoder().decode(
-            Uint8Array.from(
-                atob(encoded),
-                (character) =>
-                    character.charCodeAt(0)
-            )
-        );
-
-    return JSON.parse(json);
-}
-
-function pemToArrayBuffer(
-    pem: string
-): ArrayBuffer {
-    const base64 =
-        pem
-            .replace(
-                "-----BEGIN PRIVATE KEY-----",
-                ""
-            )
-            .replace(
-                "-----END PRIVATE KEY-----",
-                ""
-            )
-            .replace(/\s+/g, "");
-
-    return Uint8Array.from(
-        atob(base64),
-        (character) =>
-            character.charCodeAt(0)
-    ).buffer;
-}
-
-async function createGoogleAccessToken(
-    serviceAccount: FirebaseServiceAccount
-): Promise<string> {
-    const now =
-        Math.floor(Date.now() / 1000);
-
-    const signingInput =
-        base64UrlEncodeText(
-            JSON.stringify({
-                alg: "RS256",
-                typ: "JWT",
-            })
-        ) +
-        "." +
-        base64UrlEncodeText(
-            JSON.stringify({
-                iss:
-                    serviceAccount.client_email,
-
-                scope:
-                    "https://www.googleapis.com/auth/firebase.messaging",
-
-                aud:
-                    serviceAccount.token_uri ??
-                    "https://oauth2.googleapis.com/token",
-
-                iat:
-                    now,
-
-                exp:
-                    now + 3600,
-            })
-        );
-
-    const privateKey =
-        await crypto.subtle.importKey(
-            "pkcs8",
-            pemToArrayBuffer(
-                serviceAccount.private_key
-            ),
-            {
-                name: "RSASSA-PKCS1-v1_5",
-                hash: "SHA-256",
-            },
-            false,
-            ["sign"]
-        );
-
-    const signature =
-        await crypto.subtle.sign(
-            "RSASSA-PKCS1-v1_5",
-            privateKey,
-            new TextEncoder().encode(
-                signingInput
-            )
-        );
-
-    const jwt =
-        signingInput +
-        "." +
-        base64UrlEncodeBytes(
-            new Uint8Array(signature)
-        );
-
-    const response =
-        await fetch(
-            serviceAccount.token_uri ??
-                "https://oauth2.googleapis.com/token",
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type":
-                        "application/x-www-form-urlencoded",
-                },
-                body: new URLSearchParams({
-                    grant_type:
-                        "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                    assertion:
-                        jwt,
-                }),
-            }
-        );
-
-    if (!response.ok) {
-        throw new Error(
-            "Google OAuth failed: " +
-            response.status +
-            " " +
-            await response.text()
-        );
-    }
-
-    const body =
-        await response.json();
-
-    if (
-        typeof body.access_token !== "string" ||
-        body.access_token.trim() === ""
-    ) {
-        throw new Error(
-            "Google OAuth returned no access token"
-        );
-    }
-
-    return body.access_token;
-}
-
 async function sendPush(
     serviceAccount: FirebaseServiceAccount,
     accessToken: string,
     fid: string,
-    row: PushOutboxRow
+    row: PushOutboxRow,
 ): Promise<void> {
-    const response =
-        await fetch(
-            "https://fcm.googleapis.com/v1/projects/" +
-                encodeURIComponent(
-                    serviceAccount.project_id
-                ) +
-                "/messages:send",
-            {
-                method: "POST",
-                headers: {
-                    Authorization:
-                        `Bearer ${accessToken}`,
-
-                    "Content-Type":
-                        "application/json",
-                },
-                body: JSON.stringify({
-                    message: {
-                        fid,
-
-                        data: {
-                            event_type:
-                                row.event_type,
-
-                            recipient_user_id:
-                                row.recipient_user_id,
-
-                            notification_id:
-                                row.notification_id,
-
-                            list_id:
-                                row.list_id ?? "",
-
-                            list_name:
-                                row.list_name,
-
-                            actor_display_name:
-                                row.actor_display_name,
-                        },
-
-                        android: {
-                            priority: "HIGH",
-                        },
-                    },
-                }),
-            }
-        );
-
-    if (!response.ok) {
-        throw new Error(
-            "FCM send failed: " +
-            response.status +
-            " " +
-            await response.text()
-        );
-    }
+    await sendFirebaseDataMessage(
+        serviceAccount,
+        accessToken,
+        fid,
+        {
+            event_type: row.event_type,
+            recipient_user_id: row.recipient_user_id,
+            notification_id: row.notification_id,
+            list_id: row.list_id ?? "",
+            list_name: row.list_name,
+            actor_display_name: row.actor_display_name,
+        },
+    );
 }
 
 Deno.serve(async (req: Request) => {
@@ -304,7 +94,7 @@ Deno.serve(async (req: Request) => {
 
     try {
         /*
-         * Require a genuine signed-in JSimpleList user to nudge the worker.
+         * Require a genuine signed-in GoListGo user to nudge the worker.
          * The caller receives no outbox contents or FIDs.
          */
         const publishableKeys =
@@ -463,7 +253,7 @@ Deno.serve(async (req: Request) => {
                         successfulTargets += 1;
                     } catch (targetError) {
                         console.error(
-                            "JSimpleList outbox target failed",
+                            "GoListGo outbox target failed",
                             targetError
                         );
                     }
@@ -517,7 +307,7 @@ Deno.serve(async (req: Request) => {
                         : String(error);
 
                 console.error(
-                    "JSimpleList outbox delivery failed",
+                    "GoListGo outbox delivery failed",
                     {
                         outboxId:
                             row.id,
@@ -561,7 +351,7 @@ Deno.serve(async (req: Request) => {
         }
 
         console.log(
-            "JSimpleList push outbox processed",
+            "GoListGo push outbox processed",
             {
                 processed:
                     rows.length,
@@ -583,7 +373,7 @@ Deno.serve(async (req: Request) => {
         );
     } catch (error) {
         console.error(
-            "JSimpleList push outbox worker failed",
+            "GoListGo push outbox worker failed",
             error
         );
 
