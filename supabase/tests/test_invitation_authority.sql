@@ -434,4 +434,40 @@ begin
 end;
 $$;
 
+do $$
+begin
+    if to_regprocedure(
+        'jsimplelist.replace_list_invitation(uuid,text)'
+    ) is not null then
+        raise exception 'Legacy invitation creation RPC still exists';
+    end if;
+
+    if has_function_privilege(
+        'authenticated',
+        'jsimplelist_private.create_list_invitation(uuid,uuid,text)',
+        'EXECUTE'
+    ) then
+        raise exception 'Client can invoke private invitation creation';
+    end if;
+
+    if has_function_privilege(
+        'authenticated',
+        'jsimplelist.record_invitation_email_sent(uuid,timestamptz)',
+        'EXECUTE'
+    ) then
+        raise exception 'Client can record email delivery';
+    end if;
+
+    if has_function_privilege(
+        'anon',
+        'jsimplelist.prepare_list_invitation(uuid,uuid,text,uuid)',
+        'EXECUTE'
+    ) then
+        raise exception 'Anonymous invitation preparation allowed';
+    end if;
+
+    raise notice 'PASS: legacy invitation authority removed';
+end;
+$$;
+
 drop table invitation_fixture;

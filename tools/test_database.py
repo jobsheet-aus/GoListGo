@@ -34,6 +34,33 @@ CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, private boo
 GRANT USAGE ON SCHEMA realtime TO anon, authenticated, service_role;
 '''
 
+INVITATION_TEST_HELPER = '''
+CREATE FUNCTION jsimplelist.test_create_invitation(
+    target_list_id uuid,
+    target_email text
+)
+RETURNS uuid
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+    SELECT jsimplelist_private.create_list_invitation(
+        auth.uid(),
+        target_list_id,
+        target_email
+    );
+$$;
+
+REVOKE ALL
+ON FUNCTION jsimplelist.test_create_invitation(uuid, text)
+FROM public, anon, authenticated, service_role;
+
+GRANT EXECUTE
+ON FUNCTION jsimplelist.test_create_invitation(uuid, text)
+TO authenticated;
+'''
+
+
 def test_concurrent_conversion():
     """Prove the second conversion waits for the first and cannot overwrite it."""
     import time
@@ -116,7 +143,7 @@ def test_concurrent_revocation():
             return f"SET ROLE authenticated; SET request.jwt.claims = '{claims}';"
         sql(DB, query=f"INSERT INTO auth.users(id,email,email_confirmed_at) VALUES ('{owner}','{owner}@example.invalid',now()),('{member}','{member}@example.invalid',now())")
         sql(DB, query=identity(owner)+f"SELECT jsimplelist.create_online_list_atomic('{list_id}','Race','TODO',0,now(),now(),'[]'::jsonb,'{client}');")
-        invitation = sql(DB, query=identity(owner)+f"SELECT jsimplelist.replace_list_invitation('{list_id}','{member}@example.invalid');", capture=True).strip()
+        invitation = sql(DB, query=identity(owner)+f"SELECT jsimplelist.test_create_invitation('{list_id}','{member}@example.invalid');", capture=True).strip()
         uuid.UUID(invitation)
         cancel = f"SELECT jsimplelist.cancel_list_invitation('{list_id}','{invitation}');"
         accept = f"SELECT jsimplelist.accept_list_invitation('{invitation}');"
@@ -179,7 +206,14 @@ def main():
     sql('postgres', query=f'CREATE DATABASE {DB}')
     try:
         sql(DB, query=BOOTSTRAP)
-        for file in migrations + tests:
+        for file in migrations:
+            print(f'Running {file.name}', flush=True)
+            sql(DB, file=file)
+
+        # Membership fixtures are independent of email delivery limits.
+        sql(DB, query=INVITATION_TEST_HELPER)
+
+        for file in tests:
             print(f'Running {file.name}', flush=True)
             sql(DB, file=file)
         test_concurrent_conversion()

@@ -22,7 +22,7 @@ begin
     if not exists(select 1 from realtime.messages where topic=owner_topic and event='access_changed') then
         raise exception 'Owner creation did not emit account invalidation';
     end if;
-    invitation_id := jsimplelist.replace_list_invitation(f.list_id,f.member_id::text||'@example.invalid');
+    invitation_id := jsimplelist.test_create_invitation(f.list_id,f.member_id::text||'@example.invalid');
     perform set_config('request.jwt.claims', jsonb_build_object('sub',f.member_id,'email',f.member_id::text||'@example.invalid')::text,true);
     perform jsimplelist.accept_list_invitation(invitation_id);
     select count(*) into previous_count from realtime.messages where topic=member_topic and event='access_changed';
@@ -36,7 +36,7 @@ begin
     if (select count(*) from realtime.messages where topic=member_topic and event='access_changed') <> previous_count+1 then
         raise exception 'Removal retry emitted an unnecessary invalidation';
     end if;
-    invitation_id := jsimplelist.replace_list_invitation(f.list_id,f.member_id::text||'@example.invalid');
+    invitation_id := jsimplelist.test_create_invitation(f.list_id,f.member_id::text||'@example.invalid');
     perform set_config('request.jwt.claims', jsonb_build_object('sub',f.member_id,'email',f.member_id::text||'@example.invalid')::text,true);
     perform jsimplelist.accept_list_invitation(invitation_id);
     if (select count(*) from realtime.messages where topic=member_topic and event='access_changed') <> previous_count+2 then

@@ -28,8 +28,8 @@ begin
         jsonb_build_array(jsonb_build_object('id',f.item_id,'description','Original','quantity',1,'completed',false,'position',0,'created_at',now(),'updated_at',now())),f.client_id);
     perform jsimplelist.create_online_list_atomic(f.other_list_id,'Unrelated','TODO',1,now(),now(),
         jsonb_build_array(jsonb_build_object('id',f.other_item_id,'description','Unrelated','quantity',1,'completed',false,'position',0,'created_at',now(),'updated_at',now())),f.client_id);
-    invitation := jsimplelist.replace_list_invitation(f.list_id,f.member_id::text||'@example.invalid');
-    other_invitation := jsimplelist.replace_list_invitation(f.other_list_id,f.member_id::text||'@example.invalid');
+    invitation := jsimplelist.test_create_invitation(f.list_id,f.member_id::text||'@example.invalid');
+    other_invitation := jsimplelist.test_create_invitation(f.other_list_id,f.member_id::text||'@example.invalid');
     perform set_config('request.jwt.claims',member_claims,true);
     perform jsimplelist.accept_list_invitation(invitation);
     perform jsimplelist.accept_list_invitation(other_invitation);
@@ -53,7 +53,7 @@ begin
     if not exists(select 1 from jsimplelist.items where id=f.other_item_id) then raise exception 'Unrelated membership lost'; end if;
     perform set_config('request.jwt.claims',owner_claims,true);
     if not exists(select 1 from jsimplelist.items where id=f.item_id and description='Member edit') then raise exception 'Owner access or original contents lost'; end if;
-    invitation := jsimplelist.replace_list_invitation(f.list_id,f.member_id::text||'@example.invalid');
+    invitation := jsimplelist.test_create_invitation(f.list_id,f.member_id::text||'@example.invalid');
     perform set_config('request.jwt.claims',member_claims,true);
     perform jsimplelist.accept_list_invitation(invitation);
     if not exists(select 1 from jsimplelist.items where id=f.item_id) then raise exception 'Reinvited member cannot read item'; end if;
