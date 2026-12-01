@@ -10,11 +10,13 @@ import { PendingInvitations } from './sharing/PendingInvitations'
 import { useInvitations } from './sharing/useInvitations'
 import { readInvitationLink } from './sharing/invitationLink'
 import { OwnerSharing } from './sharing/OwnerSharing'
+import { BlockedSenders } from './sharing/BlockedSenders'
 import './App.css'
 
 function App() {
   const [message, setMessage] = useState('')
   const [sharingOpen, setSharingOpen] = useState(false)
+  const [blockedSendersOpen, setBlockedSendersOpen] = useState(false)
   const [invitationLink, setInvitationLink] = useState(() =>
     readInvitationLink(window.location.pathname, window.location.search))
 
@@ -54,6 +56,7 @@ function App() {
   }, [])
 
   const resetAccountUi = useCallback(() => {
+    setBlockedSendersOpen(false)
     setListCreating(false)
     setCreatingList(false)
     setNewListName('')
@@ -217,6 +220,22 @@ function App() {
     })
   }
 
+  async function leaveOnlineList() {
+    const list = selectedSnapshot?.list
+    if (!session || !list || mutationGate.current.isBusy()) return
+
+    if (!onlineLists.some(entry => entry.id === list.id && entry.role === 'member')) return
+
+    if (!window.confirm(`Leave "${list.name}"? You will need another invitation to regain access.`)) return
+
+    const account = session.user.id
+
+    await runMutation('Could not leave list', () => mutations.leaveList(list.id), async () => {
+      closeOnlineList()
+      await reconcileAccount(account)
+    })
+  }
+
   async function addOnlineItem() {
     const list = selectedSnapshot?.list
     const description = newItemDescription.trim()
@@ -233,6 +252,19 @@ function App() {
 
   if (!authReady) {
     return <AuthPanel {...auth} />
+  }
+
+  if (session && blockedSendersOpen) {
+    return (
+      <BlockedSenders
+        key={`${session.user.id}:${accountEpoch}`}
+        accountId={session.user.id}
+        accountRevision={accountRevision}
+        getAccountGeneration={getAccountGeneration}
+        isCurrentAccount={isCurrentAccount}
+        onDone={() => setBlockedSendersOpen(false)}
+      />
+    )
   }
 
   if (session && selectedSnapshot?.list) {
@@ -264,6 +296,8 @@ function App() {
         startEditingListName={startEditingListName}
         closeOnlineList={closeOnlineList}
         onSharing={isOwner ? () => setSharingOpen(true) : undefined}
+        onLeave={onlineLists.some(entry => entry.id === list.id && entry.role === 'member')
+          ? leaveOnlineList : undefined}
         addOnlineItem={addOnlineItem}
         newItemQuantity={newItemQuantity}
         setNewItemQuantity={setNewItemQuantity}
@@ -294,6 +328,7 @@ function App() {
     return (
       <MyLists
         session={session}
+        onBlockedSenders={() => setBlockedSendersOpen(true)}
         invitations={(
           <PendingInvitations
             key={session.user.id}

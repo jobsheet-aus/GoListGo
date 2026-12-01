@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 
+export class SharingOperationError extends Error {}
 export type Member = { user_id: string; email: string | null }
 export type OutgoingInvitation = {
   id: string
@@ -18,7 +19,7 @@ export async function loadSharing(listId: string) {
       .order('created_at'),
   ])
   if (members.error || invitations.error || !Array.isArray(members.data) || !Array.isArray(invitations.data)) {
-    throw new Error('Could not load sharing details')
+    throw new SharingOperationError('Could not load sharing details')
   }
   return { members: members.data as Member[], invitations: invitations.data as OutgoingInvitation[] }
 }
@@ -33,18 +34,18 @@ export async function sendInvitation(listId: string, email: string, resendInvita
     if (context instanceof Response) {
       const result = await context.json().catch(() => null)
       switch (result?.code) {
-        case 'ALREADY_MEMBER': throw new Error('This person is already a member')
-        case 'INVITATION_PENDING': throw new Error('An invitation is already pending')
-        case 'RATE_LIMITED': throw new Error('Invitation sending limit reached; try again later')
-        case 'INVITATION_INACTIVE': throw new Error('Invitation is no longer active')
-        case 'INVALID_REQUEST': throw new Error('Check the recipient email address')
-        case 'INVITATION_UNAVAILABLE': throw new Error('Invitation cannot be sent')
+        case 'ALREADY_MEMBER': throw new SharingOperationError('This person is already a member')
+        case 'INVITATION_PENDING': throw new SharingOperationError('An invitation is already pending')
+        case 'RATE_LIMITED': throw new SharingOperationError('Invitation sending limit reached; try again later')
+        case 'INVITATION_INACTIVE': throw new SharingOperationError('Invitation is no longer active')
+        case 'INVALID_REQUEST': throw new SharingOperationError('Check the recipient email address')
+        case 'INVITATION_UNAVAILABLE': throw new SharingOperationError('Invitation cannot be sent')
       }
     }
-    throw new Error('Could not confirm invitation outcome')
+    throw new SharingOperationError('Could not confirm invitation outcome')
   }
   if (typeof data?.invitationId !== 'string' || typeof data.emailAccepted !== 'boolean') {
-    throw new Error('Could not confirm invitation outcome')
+    throw new SharingOperationError('Could not confirm invitation outcome')
   }
   return data.emailAccepted
     ? 'Email accepted by delivery provider'
@@ -55,7 +56,7 @@ export async function cancelInvitation(listId: string, id: string) {
   const { error } = await supabase.rpc('cancel_list_invitation', {
     target_list_id: listId, target_invitation_id: id,
   })
-  if (error) throw new Error('Could not cancel invitation')
+  if (error) throw new SharingOperationError('Could not cancel invitation')
   return 'Invitation cancelled'
 }
 
@@ -63,6 +64,6 @@ export async function removeMember(listId: string, id: string) {
   const { error } = await supabase.rpc('remove_list_member', {
     target_list_id: listId, target_user_id: id,
   })
-  if (error) throw new Error('Could not remove member')
+  if (error) throw new SharingOperationError('Could not remove member')
   return 'Member removed'
 }

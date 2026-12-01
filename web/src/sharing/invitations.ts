@@ -28,3 +28,28 @@ export async function resolveInvitation(id: string, action: InvitationAction): P
   const { error } = await supabase.rpc(rpc, { target_invitation_id: id })
   if (error) throw error
 }
+
+export type BlockedSender = {
+  sender_id: string
+  sender_email: string | null
+  sender_display_name: string | null
+  created_at: string
+}
+
+export async function getBlockedSenders(): Promise<BlockedSender[]> {
+  const { data, error } = await supabase.rpc('get_my_invitation_blocks')
+
+  if (error || !Array.isArray(data)) {
+    throw new Error('Could not load blocked senders')
+  }
+
+  return data as BlockedSender[]
+}
+
+export async function unblockSender(senderId: string): Promise<void> {
+  const { error } = await supabase.rpc('unblock_invitation_sender', {
+    target_sender_id: senderId,
+  })
+
+  if (error) throw new Error('Could not unblock sender')
+}

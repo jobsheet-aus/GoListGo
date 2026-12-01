@@ -45,3 +45,9 @@ export function addItem(listId: string, description: string, quantity: number | 
     origin_client_id: browserClientInstanceId,
   })
 }
+
+export function leaveList(id: string) {
+  return supabase.rpc('leave_online_list', {
+    target_list_id: id,
+  })
+}

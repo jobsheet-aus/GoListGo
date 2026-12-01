@@ -7,6 +7,7 @@ import { listKindLabel } from './listKindLabel'
 type MyListsProps = {
   session: Session
   invitations: ReactNode
+  onBlockedSenders: () => void
   listsLoading: boolean
   listCreating: boolean
   setCreatingList: Dispatch<SetStateAction<boolean>>
@@ -30,6 +31,7 @@ type MyListsProps = {
 export function MyLists({
   session,
   invitations,
+  onBlockedSenders,
   listsLoading,
   listCreating,
   setCreatingList,
@@ -52,7 +54,7 @@ export function MyLists({
   return (
     <main className="app-shell">
       <section className="auth-panel list-panel">
-        <h1>JSimpleList</h1>
+        <h1>GoListGo</h1>
         <p className="secondary signed-in">
           Signed in as {session.user.email}
         </p>
@@ -173,14 +175,25 @@ export function MyLists({
           )}
         </div>
 
-        <button
-          type="button"
-          className="secondary-button compact-button"
-          disabled={busy}
-          onClick={() => void signOut()}
-        >
-          Sign out
-        </button>
+        <div className="sharing-navigation">
+          <button
+            type="button"
+            className="secondary-button compact-button"
+            disabled={busy || listCreating || snapshotLoading}
+            onClick={onBlockedSenders}
+          >
+            Blocked senders
+          </button>
+
+          <button
+            type="button"
+            className="secondary-button compact-button"
+            disabled={busy}
+            onClick={() => void signOut()}
+          >
+            Sign out
+          </button>
+        </div>
 
         {(authMessage || message) && (
           <p className="message">{authMessage || message}</p>

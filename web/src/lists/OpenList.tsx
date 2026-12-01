@@ -17,6 +17,7 @@ type OpenListProps = {
   startEditingListName: () => void
   closeOnlineList: () => void
   onSharing?: () => void
+  onLeave?: () => Promise<void>
   addOnlineItem: () => Promise<void>
   newItemQuantity: string
   setNewItemQuantity: (value: string) => void
@@ -54,6 +55,7 @@ export function OpenList({
   startEditingListName,
   closeOnlineList,
   onSharing,
+  onLeave,
   addOnlineItem,
   newItemQuantity,
   setNewItemQuantity,
@@ -122,7 +124,7 @@ export function OpenList({
       <section className="auth-panel list-panel">
         <div className="list-header">
           <div>
-            <p className="app-brand">JSimpleList</p>
+            <p className="app-brand">GoListGo</p>
             <h1>
               {editingListName ? (
                 <span className="list-name-with-status">
@@ -452,6 +454,17 @@ export function OpenList({
         >
           {snapshotLoading ? 'Refreshing' : 'Refresh'}
         </button>
+
+        {onLeave && (
+          <button
+            type="button"
+            className="secondary-button compact-button"
+            disabled={mutationBusy || snapshotLoading || editingListName || editingItemId !== null}
+            onClick={() => void onLeave()}
+          >
+            Leave list
+          </button>
+        )}
 
         {message && (
           <p className="message">{message}</p>

@@ -13,7 +13,7 @@ export function AuthPanel({
     return (
       <main className="app-shell">
         <section className="auth-panel">
-          <h1>JSimpleList</h1>
+          <h1>GoListGo</h1>
           <p>Loading</p>
         </section>
       </main>
@@ -23,7 +23,7 @@ export function AuthPanel({
   return (
     <main className="app-shell">
       <section className="auth-panel">
-        <h1>JSimpleList</h1>
+        <h1>GoListGo</h1>
 
         {authStep === 'email' ? (
           <>

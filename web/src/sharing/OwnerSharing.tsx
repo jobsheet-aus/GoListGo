@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createReconciliationGate } from './reconciliationGate'
-import { cancelInvitation, loadSharing, removeMember, sendInvitation } from './ownerSharingApi'
+import { cancelInvitation, loadSharing, removeMember, sendInvitation, SharingOperationError } from './ownerSharingApi'
 import type { Member, OutgoingInvitation } from './ownerSharingApi'
 import './OwnerSharing.css'
 
@@ -87,9 +87,7 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
         if (clearEmail) setEmail('')
       }
     } catch (error) {
-      if (current()) setMessage(error instanceof Error && error.name === 'Error' &&
-        // Only messages from our own operation wrappers are intended for display.
-        safeMessages.has(error.message) ? error.message : failure)
+      if (current()) setMessage(error instanceof SharingOperationError ? error.message : failure)
     } finally {
       if (current()) {
         await gate.reconcileAfterWrite(ticket, current, refresh)
@@ -165,10 +163,3 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
     </main>
   )
 }
-
-const safeMessages = new Set([
-  'This person is already a member', 'An invitation is already pending',
-  'Invitation sending limit reached; try again later', 'Invitation is no longer active',
-  'Check the recipient email address', 'Invitation cannot be sent',
-  'Could not confirm invitation outcome', 'Could not cancel invitation', 'Could not remove member',
-])
