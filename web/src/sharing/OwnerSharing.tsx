@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { createReconciliationGate } from './reconciliationGate'
 import { cancelInvitation, loadSharing, removeMember, sendInvitation } from './ownerSharingApi'
 import type { Member, OutgoingInvitation } from './ownerSharingApi'
 import './OwnerSharing.css'
@@ -9,10 +10,11 @@ type Props = {
   listName: string
   getAccountGeneration: () => number
   isCurrentAccount: (account: string, generation: number) => boolean
+  accountRevision: number
   onDone: () => void
 }
 
-export function OwnerSharing({ accountId, listId, listName, getAccountGeneration, isCurrentAccount, onDone }: Props) {
+export function OwnerSharing({ accountId, listId, listName, getAccountGeneration, isCurrentAccount, accountRevision, onDone }: Props) {
   const [members, setMembers] = useState<Member[]>([])
   const [invitations, setInvitations] = useState<OutgoingInvitation[]>([])
   const [email, setEmail] = useState('')
@@ -21,28 +23,24 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [loadError, setLoadError] = useState('')
-  const life = useRef(0)
-  const active = useRef(false)
-  const request = useRef(0)
-  const pending = useRef(false)
+  const [gate] = useState(createReconciliationGate)
 
   const [currentTime, setCurrentTime] = useState(() => Date.now())
 
   useEffect(() => {
     const timer = window.setInterval(() => {
       setCurrentTime(Date.now())
-    }, 1000)
+    }, 60000)
 
     return () => window.clearInterval(timer)
   }, [])
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (action?: number) => {
     const generation = getAccountGeneration()
-    const lifecycle = life.current
-    const ticket = ++request.current
-    const current = () => active.current && life.current === lifecycle &&
-      request.current === ticket && isCurrentAccount(accountId, generation)
-    if (!current()) return
+    if (!isCurrentAccount(accountId, generation)) return
+    const ticket = gate.beginRead(action)
+    if (ticket === null) return
+    const current = () => gate.isReadCurrent(ticket) && isCurrentAccount(accountId, generation)
     setLoading(true)
     setLoadError('')
     try {
@@ -59,32 +57,27 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
     } finally {
       if (current()) setLoading(false)
     }
-  }, [accountId, listId, getAccountGeneration, isCurrentAccount])
+  }, [accountId, listId, gate, getAccountGeneration, isCurrentAccount])
 
   useEffect(() => {
-    active.current = true
-    const reconcile = () => { if (!pending.current) void refresh() }
-    const onVisibility = () => { if (document.visibilityState === 'visible') reconcile() }
-    reconcile()
-    window.addEventListener('online', reconcile)
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      active.current = false
-      life.current += 1
-      request.current += 1
-      pending.current = false
-      window.removeEventListener('online', reconcile)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [refresh])
+    gate.activate()
+    return gate.reset
+  }, [gate, refresh])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void refresh()
+    }, 0)
+
+    return () => window.clearTimeout(timer)
+  }, [refresh, accountRevision])
 
   async function act(operation: () => Promise<string>, failure: string, clearEmail = false) {
     const generation = getAccountGeneration()
-    const lifecycle = life.current
-    const current = () => active.current && life.current === lifecycle && isCurrentAccount(accountId, generation)
-    if (!current() || pending.current || !loaded) return
-    pending.current = true
-    request.current += 1
+    if (!isCurrentAccount(accountId, generation) || loading || !loaded) return
+    const ticket = gate.beginWrite()
+    if (ticket === null) return
+    const current = () => gate.isWriteCurrent(ticket) && isCurrentAccount(accountId, generation)
     setBusy(true)
     setMessage('')
     try {
@@ -99,12 +92,10 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
         safeMessages.has(error.message) ? error.message : failure)
     } finally {
       if (current()) {
-        await refresh()
-        if (current()) {
-          pending.current = false
-          setBusy(false)
-        }
+        await gate.reconcileAfterWrite(ticket, current, refresh)
       }
+      const stillCurrent = current()
+      if (gate.release(ticket) && stillCurrent) setBusy(false)
     }
   }
 
@@ -118,7 +109,7 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
       <section className="auth-panel list-panel owner-sharing">
         <div className="list-header">
           <div><h1>Sharing</h1><p className="secondary">{listName}</p></div>
-          <button type="button" className="secondary-button compact-button" onClick={onDone}>Done</button>
+          <button type="button" className="secondary-button compact-button" disabled={busy} onClick={onDone}>Done</button>
         </div>
         <form className="sharing-invite-form" onSubmit={event => {
           event.preventDefault()

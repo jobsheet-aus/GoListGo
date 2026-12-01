@@ -7,6 +7,7 @@ import type { OnlineItemSnapshot } from './lists/types'
 import { OpenList } from './lists/OpenList'
 import { MyLists } from './lists/MyLists'
 import { PendingInvitations } from './sharing/PendingInvitations'
+import { useInvitations } from './sharing/useInvitations'
 import { readInvitationLink } from './sharing/invitationLink'
 import { OwnerSharing } from './sharing/OwnerSharing'
 import './App.css'
@@ -62,9 +63,13 @@ function App() {
   const {
     auth, onlineLists, listsLoading, selectedSnapshot, snapshotLoading,
     closeOnlineList, loadOnlineLists, openOnlineList,
-    getAccountGeneration, isCurrentAccount,
+    getAccountGeneration, isCurrentAccount, accountRevision, accountEpoch, reconcileAccount,
   } = useOnlineLists(resetListEditing, resetAccountUi, setMessage)
   const { session, authReady, busy, signOut, message: authMessage } = auth
+  const invitationState = useInvitations({
+    accountId: session?.user.id ?? null,
+    accountEpoch, accountRevision, getAccountGeneration, isCurrentAccount, loadOnlineLists,
+  })
 
   // One write at a time in the current view; navigation invalidates its UI result.
   async function runMutation(
@@ -241,6 +246,7 @@ function App() {
         listName={list.name}
         getAccountGeneration={getAccountGeneration}
         isCurrentAccount={isCurrentAccount}
+        accountRevision={accountRevision}
         onDone={() => setSharingOpen(false)}
       />
     }
@@ -291,10 +297,7 @@ function App() {
         invitations={(
           <PendingInvitations
             key={session.user.id}
-            accountId={session.user.id}
-            getAccountGeneration={getAccountGeneration}
-            isCurrentAccount={isCurrentAccount}
-            loadOnlineLists={loadOnlineLists}
+            {...invitationState}
             invitationLink={invitationLink}
             dismissInvitationLink={dismissInvitationLink}
           />
@@ -304,7 +307,7 @@ function App() {
         setCreatingList={setCreatingList}
         setMessage={setMessage}
         creatingList={creatingList}
-        loadOnlineLists={loadOnlineLists}
+        loadOnlineLists={reconcileAccount}
         createOnlineList={createOnlineList}
         newListName={newListName}
         setNewListName={setNewListName}

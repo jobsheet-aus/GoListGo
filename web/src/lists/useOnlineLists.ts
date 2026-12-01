@@ -13,6 +13,8 @@ export function useOnlineLists(
 ) {
   const [onlineLists, setOnlineLists] = useState<OnlineList[]>([])
   const [listsLoading, setListsLoading] = useState(false)
+  const [accountRevision, setAccountRevision] = useState(0)
+  const [accountEpoch, setAccountEpoch] = useState(0)
   const [selectedSnapshot, setSelectedSnapshot] =
     useState<ListSyncSnapshot | null>(null)
   const [snapshotLoading, setSnapshotLoading] = useState(false)
@@ -35,6 +37,7 @@ export function useOnlineLists(
     if (accountRef.current !== nextAccount) {
       accountRef.current = nextAccount
       accountGeneration.current += 1
+      setAccountEpoch(previous => previous + 1)
       discoveryRequest.current += 1
       accessibleIds.current = null
       closeOnlineList()
@@ -60,14 +63,16 @@ export function useOnlineLists(
     const generation = accountGeneration.current
     const request = ++discoveryRequest.current
     setListsLoading(true)
-    const { data, error } = await supabase.rpc('get_my_online_lists')
+    const result = await Promise.resolve().then(() => supabase.rpc('get_my_online_lists'))
+      .catch(() => null)
     if (!isCurrentRequest(userId, generation, request, accountRef.current,
         accountGeneration.current, discoveryRequest.current)) return
     setListsLoading(false)
-    if (error) {
+    if (!result || result.error) {
       setMessage('Could not load online lists')
       return
     }
+    const { data } = result
     if (!Array.isArray(data)) {
       setMessage('Could not verify online lists')
       return
@@ -81,11 +86,17 @@ export function useOnlineLists(
     setOnlineLists(loadedLists)
   }, [closeOnlineList, setMessage])
 
+  const reconcileAccount = useCallback(async (userId: string) => {
+    if (accountRef.current !== userId) return
+    setAccountRevision(previous => previous + 1)
+    await loadOnlineLists(userId)
+  }, [loadOnlineLists])
+
   useEffect(() => {
     if (!accountId) return
     let cancelled = false
     const reconcile = () => {
-      if (!cancelled) void loadOnlineLists(accountId)
+      if (!cancelled) void reconcileAccount(accountId)
     }
     const onVisibility = () => {
       if (document.visibilityState === 'visible') reconcile()
@@ -110,7 +121,7 @@ export function useOnlineLists(
       window.removeEventListener('online', reconcile)
       void supabase.removeChannel(channel)
     }
-  }, [accountId, loadOnlineLists, setMessage])
+  }, [accountId, reconcileAccount, setMessage])
 
   const openOnlineList = useCallback(
     async (listId: string, refreshOnly = false) => {
@@ -190,6 +201,6 @@ export function useOnlineLists(
   return {
     auth, onlineLists, listsLoading, selectedSnapshot, snapshotLoading,
     closeOnlineList, loadOnlineLists, openOnlineList,
-    getAccountGeneration, isCurrentAccount,
+    getAccountGeneration, isCurrentAccount, accountRevision, accountEpoch, reconcileAccount,
   }
 }

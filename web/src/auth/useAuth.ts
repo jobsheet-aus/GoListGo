@@ -32,8 +32,16 @@ export function useAuth(
         applySession(nextSession)
       },
     )
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!receivedAuthEvent) applySession(data.session)
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active || receivedAuthEvent) return
+
+      if (error) throw error
+      applySession(data.session)
+    }).catch(() => {
+      if (!active || receivedAuthEvent) return
+
+      applySession(null)
+      setMessage('Could not restore your session')
     })
     return () => {
       active = false

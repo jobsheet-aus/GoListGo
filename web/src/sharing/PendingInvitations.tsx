@@ -1,17 +1,18 @@
 import { listKindLabel } from '../lists/listKindLabel'
-import { useInvitations } from './useInvitations'
-import type { InvitationAccountScope } from './useInvitations'
+import type { useInvitations } from './useInvitations'
 import type { InvitationLink } from './invitationLink'
 import type { InvitationAction, PendingInvitation } from './invitations'
 import './PendingInvitations.css'
 
-type PendingInvitationsProps = InvitationAccountScope & {
+type PendingInvitationsProps = ReturnType<typeof useInvitations> & {
   invitationLink: InvitationLink | null
   dismissInvitationLink: () => void
 }
 
-export function PendingInvitations({ invitationLink, dismissInvitationLink, ...account }: PendingInvitationsProps) {
-  const { invitations, loading, loaded, loadError, actionError, busy, refresh, act } = useInvitations(account)
+export function PendingInvitations({
+  invitationLink, dismissInvitationLink, invitations, loading, loaded,
+  loadError, actionError, busy, refresh, act,
+}: PendingInvitationsProps) {
   const linkedId = invitationLink?.id
   const linkedInvitation = invitations.find(invitation => invitation.id.toLowerCase() === linkedId)
   const ordered = linkedInvitation
@@ -27,6 +28,8 @@ export function PendingInvitations({ invitationLink, dismissInvitationLink, ...a
       }
     }
   }
+
+  if (!invitationLink && !invitations.length && !loadError && !actionError && !busy) return null
 
   return (
     <section className="online-lists pending-invitations" aria-label="Invitations">
@@ -60,9 +63,9 @@ export function PendingInvitations({ invitationLink, dismissInvitationLink, ...a
           )}
           {invitation.expires_at && <p className="secondary">Expires {new Date(invitation.expires_at).toLocaleString('en-AU')}</p>}
           <div className="invitation-actions">
-            <button type="button" disabled={busy || !loaded} onClick={() => void respond(invitation, 'accept')}>Accept</button>
-            <button type="button" className="secondary-button" disabled={busy || !loaded} onClick={() => void respond(invitation, 'decline')}>Decline</button>
-            <button type="button" className="secondary-button" disabled={busy || !loaded} onClick={() => void respond(invitation, 'block')}>Block sender</button>
+            <button type="button" disabled={busy || loading || !loaded} onClick={() => void respond(invitation, 'accept')}>Accept</button>
+            <button type="button" className="secondary-button" disabled={busy || loading || !loaded} onClick={() => void respond(invitation, 'decline')}>Decline</button>
+            <button type="button" className="secondary-button" disabled={busy || loading || !loaded} onClick={() => void respond(invitation, 'block')}>Block sender</button>
           </div>
         </article>
       ))}
