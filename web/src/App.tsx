@@ -4,15 +4,14 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { Session } from '@supabase/supabase-js'
+import { useAuth } from './auth/useAuth'
+import { AuthPanel } from './auth/AuthPanel'
 import {
   browserClientInstanceId,
   supabase,
 } from './lib/supabase'
 import { isCurrentRequest, isWithdrawnSnapshot } from './accessReconciliation'
 import './App.css'
-
-type AuthStep = 'email' | 'code'
 
 type OnlineList = {
   id: string
@@ -89,12 +88,6 @@ function OnlineListName({ name }: { name: string }) {
 }
 
 function App() {
-  const [session, setSession] = useState<Session | null>(null)
-  const [authReady, setAuthReady] = useState(false)
-  const [authStep, setAuthStep] = useState<AuthStep>('email')
-  const [email, setEmail] = useState('')
-  const [code, setCode] = useState('')
-  const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [onlineLists, setOnlineLists] = useState<OnlineList[]>([])
   const [listsLoading, setListsLoading] = useState(false)
@@ -122,7 +115,6 @@ function App() {
   const snapshotRequest = useRef(0)
   const selectedListRef = useRef<string | null>(null)
   const accessibleIds = useRef<Set<string> | null>(null)
-  const accountId = session?.user.id ?? null
 
   const closeOnlineList = useCallback(() => {
     selectedListRef.current = null
@@ -138,44 +130,30 @@ function App() {
     setNewItemQuantity('1')
   }, [])
 
-  useEffect(() => {
-    let active = true
-    let receivedAuthEvent = false
-    function applySession(nextSession: Session | null) {
-      if (!active) return
-      const nextAccount = nextSession?.user.id ?? null
-      if (accountRef.current !== nextAccount) {
-        accountRef.current = nextAccount
-        accountGeneration.current += 1
-        discoveryRequest.current += 1
-        accessibleIds.current = null
-        closeOnlineList()
-        setOnlineLists([])
-        setListsLoading(false)
-        setListCreating(false)
-        setCreatingList(false)
-        setMessage('')
-      }
-      setSession(nextSession)
-      setAuthReady(true)
-    }
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, nextSession) => {
-        receivedAuthEvent = true
-        applySession(nextSession)
-      },
-    )
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!receivedAuthEvent) applySession(data.session)
-    })
-    return () => {
-      active = false
+  const handleAccountChange = useCallback((nextAccount: string | null) => {
+    if (accountRef.current !== nextAccount) {
+      accountRef.current = nextAccount
       accountGeneration.current += 1
       discoveryRequest.current += 1
-      snapshotRequest.current += 1
-      subscription.unsubscribe()
+      accessibleIds.current = null
+      closeOnlineList()
+      setOnlineLists([])
+      setListsLoading(false)
+      setListCreating(false)
+      setCreatingList(false)
+      setMessage('')
     }
   }, [closeOnlineList])
+
+  const invalidateRequests = useCallback(() => {
+    accountGeneration.current += 1
+    discoveryRequest.current += 1
+    snapshotRequest.current += 1
+  }, [])
+
+  const auth = useAuth(handleAccountChange, invalidateRequests)
+  const { session, authReady, busy, signOut, message: authMessage } = auth
+  const accountId = session?.user.id ?? null
 
   const loadOnlineLists = useCallback(async (userId: string) => {
     if (accountRef.current !== userId) return
@@ -694,84 +672,8 @@ function App() {
     }
   }, [accountId, selectedSnapshot?.list?.id, openOnlineList])
 
-  async function requestOtp() {
-    const trimmedEmail = email.trim()
-
-    if (!trimmedEmail) {
-      return
-    }
-
-    setBusy(true)
-    setMessage('')
-
-    const { error } = await supabase.auth.signInWithOtp({
-      email: trimmedEmail,
-    })
-
-    setBusy(false)
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    setEmail(trimmedEmail)
-    setCode('')
-    setAuthStep('code')
-  }
-
-  async function verifyOtp() {
-    const trimmedCode = code.trim()
-
-    if (!trimmedCode) {
-      return
-    }
-
-    setBusy(true)
-    setMessage('')
-
-    const { error } = await supabase.auth.verifyOtp({
-      email,
-      token: trimmedCode,
-      type: 'email',
-    })
-
-    setBusy(false)
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    setCode('')
-  }
-
-  async function signOut() {
-    setBusy(true)
-    setMessage('')
-
-    const { error } = await supabase.auth.signOut()
-
-    setBusy(false)
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    setAuthStep('email')
-    setCode('')
-  }
-
   if (!authReady) {
-    return (
-      <main className="app-shell">
-        <section className="auth-panel">
-          <h1>JSimpleList</h1>
-          <p>Loading</p>
-        </section>
-      </main>
-    )
+    return <AuthPanel {...auth} />
   }
 
   if (session && selectedSnapshot?.list) {
@@ -1302,112 +1204,15 @@ function App() {
             Sign out
           </button>
 
-          {message && (
-            <p className="message">{message}</p>
+          {(authMessage || message) && (
+            <p className="message">{authMessage || message}</p>
           )}
         </section>
       </main>
     )
   }
 
-  return (
-    <main className="app-shell">
-      <section className="auth-panel">
-        <h1>JSimpleList</h1>
-
-        {authStep === 'email' ? (
-          <>
-            <p className="secondary">
-              Sign in to access your online lists
-            </p>
-
-            <label htmlFor="email">
-              Email address
-            </label>
-
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              disabled={busy}
-              onChange={(event) => setEmail(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  void requestOtp()
-                }
-              }}
-            />
-
-            <button
-              type="button"
-              disabled={busy || !email.trim()}
-              onClick={() => void requestOtp()}
-            >
-              {busy ? 'Sending' : 'Send code'}
-            </button>
-          </>
-        ) : (
-          <>
-            <p className="secondary">
-              Enter the six-digit code sent to {email}
-            </p>
-
-            <label htmlFor="code">
-              Verification code
-            </label>
-
-            <input
-              id="code"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              value={code}
-              disabled={busy}
-              onChange={(event) => {
-                setCode(
-                  event.target.value
-                    .replace(/\D/g, '')
-                    .slice(0, 6),
-                )
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && code.length === 6) {
-                  void verifyOtp()
-                }
-              }}
-            />
-
-            <button
-              type="button"
-              disabled={busy || code.length !== 6}
-              onClick={() => void verifyOtp()}
-            >
-              {busy ? 'Signing in' : 'Sign in'}
-            </button>
-
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={busy}
-              onClick={() => {
-                setAuthStep('email')
-                setCode('')
-                setMessage('')
-              }}
-            >
-              Use another email address
-            </button>
-          </>
-        )}
-
-        {message && (
-          <p className="message">{message}</p>
-        )}
-      </section>
-    </main>
-  )
+  return <AuthPanel {...auth} />
 }
 
 export default App
