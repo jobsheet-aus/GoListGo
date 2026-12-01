@@ -253,7 +253,7 @@ async function sendInvitationEmail(
     }
 }
 
-Deno.serve(async (req: Request) => {
+export async function handleRequest(req: Request): Promise<Response> {
     const origin = req.headers.get("Origin");
 
     const headers = new Headers({
@@ -549,4 +549,8 @@ Deno.serve(async (req: Request) => {
             code: "INVITATION_FAILED",
         }, 500);
     }
-});
+}
+
+if (import.meta.main) {
+    Deno.serve(handleRequest);
+}
