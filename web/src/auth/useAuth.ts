@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 
@@ -14,6 +14,7 @@ export function useAuth(
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
+  const operationPending = useRef(false)
   const [message, setMessage] = useState('')
 
   useEffect(() => {
@@ -41,76 +42,83 @@ export function useAuth(
     }
   }, [onAccountChange, onInvalidateRequests])
 
-  async function requestOtp() {
-    const trimmedEmail = email.trim()
+  async function runAuthOperation(
+    failureMessage: string,
+    operation: () => Promise<void>,
+  ) {
+    if (operationPending.current) return
 
-    if (!trimmedEmail) {
-      return
-    }
-
+    operationPending.current = true
     setBusy(true)
     setMessage('')
 
-    const { error } = await supabase.auth.signInWithOtp({
-      email: trimmedEmail,
-    })
-
-    setBusy(false)
-
-    if (error) {
-      setMessage('Could not send the verification code')
-      return
+    try {
+      await operation()
+    } catch {
+      setMessage(failureMessage)
+    } finally {
+      operationPending.current = false
+      setBusy(false)
     }
+  }
 
-    setEmail(trimmedEmail)
-    setCode('')
-    setAuthStep('code')
+  async function requestOtp() {
+    const trimmedEmail = email.trim()
+    if (!trimmedEmail) return
+
+    await runAuthOperation(
+      'Could not send the verification code',
+      async () => {
+        const { error } = await supabase.auth.signInWithOtp({
+          email: trimmedEmail,
+        })
+
+        if (error) throw error
+
+        setEmail(trimmedEmail)
+        setCode('')
+        setAuthStep('code')
+      },
+    )
   }
 
   async function verifyOtp() {
     const trimmedCode = code.trim()
+    if (!/^\d{6}$/.test(trimmedCode)) return
 
-    if (!trimmedCode) {
-      return
-    }
+    await runAuthOperation(
+      'Could not verify the code',
+      async () => {
+        const { error } = await supabase.auth.verifyOtp({
+          email,
+          token: trimmedCode,
+          type: 'email',
+        })
 
-    setBusy(true)
-    setMessage('')
+        if (error) throw error
 
-    const { error } = await supabase.auth.verifyOtp({
-      email,
-      token: trimmedCode,
-      type: 'email',
-    })
-
-    setBusy(false)
-
-    if (error) {
-      setMessage('Could not verify the code')
-      return
-    }
-
-    setCode('')
+        setCode('')
+      },
+    )
   }
 
   async function signOut() {
-    setBusy(true)
-    setMessage('')
+    await runAuthOperation(
+      'Could not sign out',
+      async () => {
+        const { error } = await supabase.auth.signOut()
 
-    const { error } = await supabase.auth.signOut()
+        if (error) throw error
 
-    setBusy(false)
-
-    if (error) {
-      setMessage('Could not sign out')
-      return
-    }
-
-    setAuthStep('email')
-    setCode('')
+        setAuthStep('email')
+        setCode('')
+      },
+    )
   }
 
   function useAnotherEmail() {
+    if (operationPending.current) return
+
     setAuthStep('email')
     setCode('')
     setMessage('')
