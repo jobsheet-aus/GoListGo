@@ -1,0 +1,71 @@
+import { listKindLabel } from '../lists/listKindLabel'
+import { useInvitations } from './useInvitations'
+import type { InvitationAccountScope } from './useInvitations'
+import type { InvitationLink } from './invitationLink'
+import type { InvitationAction, PendingInvitation } from './invitations'
+import './PendingInvitations.css'
+
+type PendingInvitationsProps = InvitationAccountScope & {
+  invitationLink: InvitationLink | null
+  dismissInvitationLink: () => void
+}
+
+export function PendingInvitations({ invitationLink, dismissInvitationLink, ...account }: PendingInvitationsProps) {
+  const { invitations, loading, loaded, loadError, actionError, busy, refresh, act } = useInvitations(account)
+  const linkedId = invitationLink?.id
+  const linkedInvitation = invitations.find(invitation => invitation.id.toLowerCase() === linkedId)
+  const ordered = linkedInvitation
+    ? [linkedInvitation, ...invitations.filter(invitation => invitation.id !== linkedInvitation.id)]
+    : invitations
+
+  async function respond(invitation: PendingInvitation, action: InvitationAction) {
+    if (action === 'block' && !window.confirm('Block future invitations from this sender and decline their pending invitations?')) return
+    if (await act(invitation.id, action)) {
+      if (invitation.id.toLowerCase() === linkedId ||
+          (action === 'block' && linkedInvitation?.invited_by === invitation.invited_by)) {
+        dismissInvitationLink()
+      }
+    }
+  }
+
+  return (
+    <section className="online-lists pending-invitations" aria-label="Invitations">
+      <div className="online-lists-heading">
+        <h2>Invitations{invitations.length > 0 ? ` (${invitations.length})` : ''}</h2>
+        <button type="button" className="secondary-button compact-button" disabled={loading || busy}
+          onClick={() => void refresh()}>
+          {loading ? 'Refreshing' : 'Refresh'}
+        </button>
+      </div>
+      {invitationLink && (!linkedId || (loaded && !loading && !linkedInvitation)) && (
+        <div className="invitation-card">
+          <p>This invitation is unavailable. It may have expired, been resolved, or belong to another email address.</p>
+          <p className="secondary">To use another email address, sign out and sign in again.</p>
+          <button type="button" className="secondary-button compact-button" onClick={dismissInvitationLink}>Dismiss</button>
+        </div>
+      )}
+      {loadError && <p className="message" role="status">{loadError}</p>}
+      {actionError && <p className="message" role="status">{actionError}</p>}
+      {!loadError && invitations.length === 0 && (
+        <p className="secondary">{loading ? 'Loading invitations' : 'No pending invitations'}</p>
+      )}
+      {ordered.map(invitation => (
+        <article key={invitation.id} className="invitation-card">
+          {invitation.id.toLowerCase() === linkedId && <p className="secondary">Invitation from your link</p>}
+          <strong>{invitation.list_name}</strong>
+          <p className="secondary">{listKindLabel(invitation.list_kind)}</p>
+          <p>Invited by {invitation.inviter_display_name}</p>
+          {invitation.inviter_email && invitation.inviter_email !== invitation.inviter_display_name && (
+            <p className="secondary">{invitation.inviter_email}</p>
+          )}
+          {invitation.expires_at && <p className="secondary">Expires {new Date(invitation.expires_at).toLocaleString('en-AU')}</p>}
+          <div className="invitation-actions">
+            <button type="button" disabled={busy || !loaded} onClick={() => void respond(invitation, 'accept')}>Accept</button>
+            <button type="button" className="secondary-button" disabled={busy || !loaded} onClick={() => void respond(invitation, 'decline')}>Decline</button>
+            <button type="button" className="secondary-button" disabled={busy || !loaded} onClick={() => void respond(invitation, 'block')}>Block sender</button>
+          </div>
+        </article>
+      ))}
+    </section>
+  )
+}

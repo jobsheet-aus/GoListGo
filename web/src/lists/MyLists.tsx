@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from 'react'
+import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import type { OnlineList } from './types'
 import { OnlineListName } from './OnlineListName'
@@ -6,6 +6,7 @@ import { listKindLabel } from './listKindLabel'
 
 type MyListsProps = {
   session: Session
+  invitations: ReactNode
   listsLoading: boolean
   listCreating: boolean
   setCreatingList: Dispatch<SetStateAction<boolean>>
@@ -28,6 +29,7 @@ type MyListsProps = {
 
 export function MyLists({
   session,
+  invitations,
   listsLoading,
   listCreating,
   setCreatingList,
@@ -54,6 +56,8 @@ export function MyLists({
         <p className="secondary signed-in">
           Signed in as {session.user.email}
         </p>
+
+        {invitations}
 
         <div className="online-lists">
           <div className="online-lists-heading">

@@ -3,11 +3,11 @@ import type { useAuth } from './useAuth'
 type AuthPanelProps = Pick<ReturnType<typeof useAuth>,
   'authReady' | 'authStep' | 'email' | 'code' | 'busy' | 'message' |
   'setEmail' | 'setCode' | 'requestOtp' | 'verifyOtp' | 'useAnotherEmail'
->
+> & { invitationSignIn?: boolean }
 
 export function AuthPanel({
   authReady, authStep, email, code, busy, message,
-  setEmail, setCode, requestOtp, verifyOtp, useAnotherEmail,
+  setEmail, setCode, requestOtp, verifyOtp, useAnotherEmail, invitationSignIn,
 }: AuthPanelProps) {
   if (!authReady) {
     return (
@@ -28,7 +28,9 @@ export function AuthPanel({
         {authStep === 'email' ? (
           <>
             <p className="secondary">
-              Sign in to access your online lists
+              {invitationSignIn
+                ? 'Sign in using the email address that received your invitation'
+                : 'Sign in to access your online lists'}
             </p>
 
             <label htmlFor="email">

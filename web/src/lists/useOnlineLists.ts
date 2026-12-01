@@ -181,13 +181,11 @@ export function useOnlineLists(
     }
   }, [accountId, selectedSnapshot?.list?.id, openOnlineList, setMessage])
 
-  function getAccountGeneration() {
-    return accountGeneration.current
-  }
+  const getAccountGeneration = useCallback(() => accountGeneration.current, [])
 
-  function isCurrentAccount(account: string, generation: number) {
+  const isCurrentAccount = useCallback((account: string, generation: number) => {
     return accountRef.current === account && accountGeneration.current === generation
-  }
+  }, [])
 
   return {
     auth, onlineLists, listsLoading, selectedSnapshot, snapshotLoading,

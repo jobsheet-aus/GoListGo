@@ -6,10 +6,19 @@ import { useOnlineLists } from './lists/useOnlineLists'
 import type { OnlineItemSnapshot } from './lists/types'
 import { OpenList } from './lists/OpenList'
 import { MyLists } from './lists/MyLists'
+import { PendingInvitations } from './sharing/PendingInvitations'
+import { readInvitationLink } from './sharing/invitationLink'
 import './App.css'
 
 function App() {
   const [message, setMessage] = useState('')
+  const [invitationLink, setInvitationLink] = useState(() =>
+    readInvitationLink(window.location.pathname, window.location.search))
+
+  function dismissInvitationLink() {
+    setInvitationLink(null)
+    window.history.replaceState(window.history.state, '', '/')
+  }
   const [newItemDescription, setNewItemDescription] = useState('')
   const [newItemQuantity, setNewItemQuantity] = useState('1')
   const [editingItemId, setEditingItemId] = useState<string | null>(null)
@@ -262,6 +271,17 @@ function App() {
     return (
       <MyLists
         session={session}
+        invitations={(
+          <PendingInvitations
+            key={session.user.id}
+            accountId={session.user.id}
+            getAccountGeneration={getAccountGeneration}
+            isCurrentAccount={isCurrentAccount}
+            loadOnlineLists={loadOnlineLists}
+            invitationLink={invitationLink}
+            dismissInvitationLink={dismissInvitationLink}
+          />
+        )}
         listsLoading={listsLoading}
         listCreating={listCreating}
         setCreatingList={setCreatingList}
@@ -284,7 +304,7 @@ function App() {
     )
   }
 
-  return <AuthPanel {...auth} />
+  return <AuthPanel {...auth} invitationSignIn={invitationLink !== null} />
 }
 
 export default App
