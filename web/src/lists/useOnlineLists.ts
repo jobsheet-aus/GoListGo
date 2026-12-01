@@ -65,7 +65,7 @@ export function useOnlineLists(
         accountGeneration.current, discoveryRequest.current)) return
     setListsLoading(false)
     if (error) {
-      setMessage(error.message)
+      setMessage('Could not load online lists')
       return
     }
     if (!Array.isArray(data)) {
@@ -98,8 +98,8 @@ export function useOnlineLists(
       if (!cancelled) channel.subscribe(status => {
         if (status === 'SUBSCRIBED') reconcile()
       })
-    }).catch((error: unknown) => {
-      if (!cancelled) setMessage(error instanceof Error ? error.message : 'Could not start account sync')
+    }).catch(() => {
+      if (!cancelled) setMessage('Could not start account sync')
     })
     reconcile()
     document.addEventListener('visibilitychange', onVisibility)
@@ -129,7 +129,7 @@ export function useOnlineLists(
           accountGeneration.current, snapshotRequest.current) || selectedListRef.current !== listId) return
       setSnapshotLoading(false)
       if (error) {
-        setMessage(error.message)
+        setMessage('Could not load list contents')
         // A transport failure is not proof that membership has been withdrawn.
         await loadOnlineLists(accountId)
         return
@@ -172,8 +172,8 @@ export function useOnlineLists(
       if (!cancelled) channel.subscribe(status => {
         if (status === 'SUBSCRIBED') refresh()
       })
-    }).catch((error: unknown) => {
-      if (!cancelled) setMessage(error instanceof Error ? error.message : 'Could not start realtime sync')
+    }).catch(() => {
+      if (!cancelled) setMessage('Could not start realtime sync')
     })
     return () => {
       cancelled = true

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { AuthPanel } from './auth/AuthPanel'
-import { browserClientInstanceId, supabase } from './lib/supabase'
+import * as mutations from './lists/mutations'
+import { createMutationGate, normaliseQuantity } from './lists/mutationSupport'
 import { useOnlineLists } from './lists/useOnlineLists'
 import type { OnlineItemSnapshot } from './lists/types'
 import './App.css'
@@ -51,13 +52,18 @@ function App() {
   const [editQuantity, setEditQuantity] = useState('1')
   const [editingListName, setEditingListName] = useState(false)
   const [editListName, setEditListName] = useState('')
-  const [listNameSaving, setListNameSaving] = useState(false)
+  const [mutationBusy, setMutationBusy] = useState(false)
+  const mutationGate = useRef(createMutationGate())
   const [creatingList, setCreatingList] = useState(false)
   const [newListName, setNewListName] = useState('')
   const [newListKind, setNewListKind] = useState('TODO')
   const [listCreating, setListCreating] = useState(false)
   const cancelListRenameRef = useRef(false)
   const resetListEditing = useCallback(() => {
+    mutationGate.current.invalidate()
+    setMutationBusy(false)
+    setListCreating(false)
+    cancelListRenameRef.current = false
     setEditingItemId(null)
     setEditingListName(false)
     setEditDescription('')
@@ -70,6 +76,8 @@ function App() {
   const resetAccountUi = useCallback(() => {
     setListCreating(false)
     setCreatingList(false)
+    setNewListName('')
+    setNewListKind('TODO')
   }, [])
 
   const {
@@ -79,65 +87,63 @@ function App() {
   } = useOnlineLists(resetListEditing, resetAccountUi, setMessage)
   const { session, authReady, busy, signOut, message: authMessage } = auth
 
-  async function createOnlineList() {
-    if (!session || listCreating) {
-      return
-    }
-
-    const trimmedName = newListName.trim()
-
-    if (!trimmedName) {
-      return
-    }
-
-    const creationAccount = session.user.id
-    const creationGeneration = getAccountGeneration()
-    const listId = crypto.randomUUID()
-    const now = new Date().toISOString()
-    const nextPosition =
-      onlineLists.length === 0
-        ? 0
-        : Math.max(...onlineLists.map((list) => list.position)) + 1
-
-    setListCreating(true)
+  // One write at a time in the current view; navigation invalidates its UI result.
+  async function runMutation(
+    failureMessage: string,
+    write: () => PromiseLike<{ error: unknown }>,
+    afterSave: (isCurrent: () => boolean) => Promise<void>,
+  ) {
+    if (!session) return
+    const account = session.user.id
+    const generation = getAccountGeneration()
+    if (!isCurrentAccount(account, generation)) return
+    const gate = mutationGate.current
+    const ticket = gate.acquire()
+    if (!ticket) return
+    const isCurrent = () => gate.isCurrent(ticket) && isCurrentAccount(account, generation)
+    setMutationBusy(true)
     setMessage('')
-
-    const { error } = await supabase.rpc(
-      'create_online_list',
-      {
-        target_list_id: listId,
-        target_name: trimmedName,
-        target_kind: newListKind,
-        target_position: nextPosition,
-        target_created_at: now,
-        target_updated_at: now,
-      },
-    )
-
-    if (!isCurrentAccount(creationAccount, creationGeneration)) return
-    setListCreating(false)
-
-    if (error) {
-      setMessage(error.message)
-      return
+    let saved = false
+    try {
+      const { error } = await write()
+      if (!isCurrent()) return
+      if (error) {
+        setMessage(failureMessage)
+        return
+      }
+      saved = true
+      await afterSave(isCurrent)
+    } catch {
+      if (isCurrent()) setMessage(saved ? 'Saved, but could not refresh' : failureMessage)
+    } finally {
+      if (gate.release(ticket) && isCurrentAccount(account, generation)) {
+        setMutationBusy(false)
+        setListCreating(false)
+      }
     }
+  }
 
-    setCreatingList(false)
-    setNewListName('')
-    setNewListKind('TODO')
-
-    await loadOnlineLists(creationAccount)
-    if (!isCurrentAccount(creationAccount, creationGeneration)) return
-    await openOnlineList(listId)
+  async function createOnlineList() {
+    const name = newListName.trim()
+    if (!session || !name || mutationGate.current.isBusy()) return
+    const account = session.user.id
+    const id = crypto.randomUUID()
+    const position = onlineLists.length ? Math.max(...onlineLists.map(list => list.position)) + 1 : 0
+    await runMutation('Could not create list', () => {
+      setListCreating(true)
+      return mutations.createList(id, name, newListKind, position)
+    }, async isCurrent => {
+      setCreatingList(false)
+      setNewListName('')
+      setNewListKind('TODO')
+      await loadOnlineLists(account)
+      if (isCurrent()) await openOnlineList(id)
+    })
   }
 
   function startEditingListName() {
     const list = selectedSnapshot?.list
-
-    if (!list) {
-      return
-    }
-
+    if (!list || mutationGate.current.isBusy()) return
     cancelListRenameRef.current = false
     setEditListName(list.name)
     setEditingListName(true)
@@ -145,6 +151,7 @@ function App() {
   }
 
   function cancelEditingListName() {
+    if (mutationGate.current.isBusy()) return
     cancelListRenameRef.current = true
     setEditingListName(false)
     setEditListName('')
@@ -152,134 +159,43 @@ function App() {
 
   async function saveEditedListName() {
     const list = selectedSnapshot?.list
-    const trimmedName = editListName.trim()
-
-    if (!list || !trimmedName || listNameSaving) {
-      return
-    }
-
-    if (trimmedName === list.name) {
+    const name = editListName.trim()
+    if (!list || !session || !name || mutationGate.current.isBusy()) return
+    if (name === list.name) {
       setEditingListName(false)
       setEditListName('')
       return
     }
-
-    setListNameSaving(true)
-    setMessage('')
-
-    const { error } = await supabase.rpc(
-      'rename_online_list',
-      {
-        target_list_id: list.id,
-        target_name: trimmedName,
-        target_origin_client_id: browserClientInstanceId,
-      },
-    )
-
-    setListNameSaving(false)
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    setEditingListName(false)
-    setEditListName('')
-
-    await openOnlineList(list.id, true)
-
-    if (session) {
-      await loadOnlineLists(session.user.id)
-    }
+    const account = session.user.id
+    await runMutation('Could not rename list', () => mutations.renameList(list.id, name), async isCurrent => {
+      setEditingListName(false)
+      setEditListName('')
+      await openOnlineList(list.id, true)
+      if (isCurrent()) await loadOnlineLists(account)
+    })
   }
 
-  async function updateOnlineItem(
-    item: OnlineItemSnapshot,
-    completed: boolean,
-  ) {
-    setMessage('')
-
-    const updatedItem = {
-      id: item.id,
-      list_id: item.list_id,
-      description: item.description,
-      quantity: item.quantity,
-      completed,
-      position: item.position,
-      created_at: item.created_at,
-      updated_at: new Date().toISOString(),
-      deleted_at: item.deleted_at,
-      origin_client_id: browserClientInstanceId,
-    }
-
-    const { error } = await supabase
-      .from('items')
-      .upsert(updatedItem)
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    await openOnlineList(item.list_id, true)
+  async function updateOnlineItem(item: OnlineItemSnapshot, completed: boolean) {
+    await runMutation('Could not update item', () => mutations.updateItems([item], { completed }), async () => {
+      await openOnlineList(item.list_id, true)
+    })
   }
 
   async function uncheckAllItems() {
     const list = selectedSnapshot?.list
-    const completedItems =
-      (selectedSnapshot?.items ?? [])
-        .filter(
-          (item) =>
-            item.deleted_at === null &&
-            item.completed,
-        )
-
-    if (!list || completedItems.length === 0) {
-      return
-    }
-
-    const updatedAt = new Date().toISOString()
-
-    const updatedItems =
-      completedItems.map((item) => ({
-        id: item.id,
-        list_id: item.list_id,
-        description: item.description,
-        quantity: item.quantity,
-        completed: false,
-        position: item.position,
-        created_at: item.created_at,
-        updated_at: updatedAt,
-        deleted_at: item.deleted_at,
-        origin_client_id: browserClientInstanceId,
-      }))
-
-    setMessage('')
-
-    const { error } = await supabase
-      .from('items')
-      .upsert(updatedItems)
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    await openOnlineList(list.id, true)
+    const items = (selectedSnapshot?.items ?? []).filter(item => item.deleted_at === null && item.completed)
+    if (!list || !items.length) return
+    await runMutation('Could not uncheck items', () => mutations.updateItems(items, { completed: false }), async () => {
+      await openOnlineList(list.id, true)
+    })
   }
 
-  function startEditingItem(
-    item: OnlineItemSnapshot,
-    focus: 'description' | 'quantity',
-  ) {
+  function startEditingItem(item: OnlineItemSnapshot, focus: 'description' | 'quantity') {
+    if (mutationGate.current.isBusy()) return
     setEditingItemId(item.id)
     setEditingFocus(focus)
     setEditDescription(item.description)
-    setEditQuantity(
-      item.quantity === null
-        ? '1'
-        : String(item.quantity),
-    )
+    setEditQuantity(item.quantity === null ? '1' : String(item.quantity))
     setMessage('')
   }
 
@@ -290,184 +206,45 @@ function App() {
   }
 
   async function saveEditedItem(item: OnlineItemSnapshot) {
-    const trimmedDescription = editDescription.trim()
-
-    if (!trimmedDescription) {
-      return
-    }
-
-    let quantity = item.quantity
-
-    if (selectedSnapshot?.list?.kind === 'SHOPPING') {
-      const trimmedQuantity = editQuantity.trim()
-      const integerText = /^[+-]?\d+$/.test(trimmedQuantity)
-      const parsedQuantity =
-        integerText ? Number(trimmedQuantity) : Number.NaN
-
-      quantity =
-        Number.isInteger(parsedQuantity) &&
-        parsedQuantity >= -2147483648 &&
-        parsedQuantity <= 2147483647
-          ? Math.max(parsedQuantity, 1)
-          : 1
-    }
-
-    const updatedItem = {
-      id: item.id,
-      list_id: item.list_id,
-      description: trimmedDescription,
-      quantity,
-      completed: item.completed,
-      position: item.position,
-      created_at: item.created_at,
-      updated_at: new Date().toISOString(),
-      deleted_at: item.deleted_at,
-      origin_client_id: browserClientInstanceId,
-    }
-
-    setMessage('')
-
-    const { error } = await supabase
-      .from('items')
-      .upsert(updatedItem)
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    cancelEditingItem()
-    await openOnlineList(item.list_id, true)
+    const description = editDescription.trim()
+    if (!description) return
+    const quantity = selectedSnapshot?.list?.kind === 'SHOPPING' ? normaliseQuantity(editQuantity) : item.quantity
+    await runMutation('Could not save item', () => mutations.updateItems([item], { description, quantity }), async () => {
+      cancelEditingItem()
+      await openOnlineList(item.list_id, true)
+    })
   }
 
   async function deleteOnlineItem(item: OnlineItemSnapshot) {
-    setMessage('')
-
-    const { error } = await supabase.rpc(
-      'delete_online_item',
-      {
-        target_item_id: item.id,
-        target_origin_client_id: browserClientInstanceId,
-      },
-    )
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    if (editingItemId === item.id) {
-      cancelEditingItem()
-    }
-
-    await openOnlineList(item.list_id, true)
+    await runMutation('Could not delete item', () => mutations.deleteItem(item.id), async () => {
+      if (editingItemId === item.id) cancelEditingItem()
+      await openOnlineList(item.list_id, true)
+    })
   }
 
   async function deleteAllOnlineItems() {
     const list = selectedSnapshot?.list
-    const activeItems =
-      (selectedSnapshot?.items ?? [])
-        .filter((item) => item.deleted_at === null)
-
-    if (!list || activeItems.length === 0) {
-      return
-    }
-
-    const confirmed = window.confirm(
-      `Delete all ${activeItems.length} ${
-        activeItems.length === 1 ? 'item' : 'items'
-      } from "${list.name}"?`,
-    )
-
-    if (!confirmed) {
-      return
-    }
-
-    setMessage('')
-
-    const { error } = await supabase.rpc(
-      'delete_all_online_items',
-      {
-        target_list_id: list.id,
-        target_origin_client_id: browserClientInstanceId,
-      },
-    )
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    cancelEditingItem()
-    await openOnlineList(list.id, true)
+    const items = (selectedSnapshot?.items ?? []).filter(item => item.deleted_at === null)
+    if (!list || !items.length || mutationGate.current.isBusy()) return
+    if (!window.confirm(`Delete all ${items.length} ${items.length === 1 ? 'item' : 'items'} from "${list.name}"?`)) return
+    await runMutation('Could not delete items', () => mutations.deleteAllItems(list.id), async () => {
+      cancelEditingItem()
+      await openOnlineList(list.id, true)
+    })
   }
 
   async function addOnlineItem() {
     const list = selectedSnapshot?.list
-    const trimmedDescription = newItemDescription.trim()
-
-    if (!list || !trimmedDescription) {
-      return
-    }
-
-    let quantity: number | null = null
-
-    if (list.kind === 'SHOPPING') {
-      const trimmedQuantity = newItemQuantity.trim()
-      const integerText = /^[+-]?\d+$/.test(trimmedQuantity)
-      const parsedQuantity =
-        integerText ? Number(trimmedQuantity) : Number.NaN
-
-      quantity =
-        Number.isInteger(parsedQuantity) &&
-        parsedQuantity >= -2147483648 &&
-        parsedQuantity <= 2147483647
-          ? Math.max(parsedQuantity, 1)
-          : 1
-    }
-
-    const activeItems =
-      (selectedSnapshot.items ?? [])
-        .filter((item) => item.deleted_at === null)
-
-    const minimumPosition =
-      activeItems.length === 0
-        ? 10
-        : Math.min(...activeItems.map((item) => item.position))
-
-    const now = new Date().toISOString()
-
-    const newItem = {
-      id: crypto.randomUUID(),
-      list_id: list.id,
-      description: trimmedDescription,
-      quantity,
-      completed: false,
-      position: minimumPosition - 10,
-      created_at: now,
-      updated_at: now,
-      deleted_at: null,
-      origin_client_id: browserClientInstanceId,
-    }
-
-    setMessage('')
-
-    const { error } = await supabase
-      .from('items')
-      .insert(newItem)
-
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-
-    setNewItemDescription('')
-
-    if (list.kind === 'SHOPPING') {
-      setNewItemQuantity('1')
-    }
-
-    await openOnlineList(list.id, true)
+    const description = newItemDescription.trim()
+    if (!list || !description) return
+    const quantity = list.kind === 'SHOPPING' ? normaliseQuantity(newItemQuantity) : null
+    const items = (selectedSnapshot.items ?? []).filter(item => item.deleted_at === null)
+    const position = (items.length ? Math.min(...items.map(item => item.position)) : 10) - 10
+    await runMutation('Could not add item', () => mutations.addItem(list.id, description, quantity, position), async () => {
+      setNewItemDescription('')
+      if (list.kind === 'SHOPPING') setNewItemQuantity('1')
+      await openOnlineList(list.id, true)
+    })
   }
 
   if (!authReady) {
@@ -519,7 +296,7 @@ function App() {
                       autoFocus
                       maxLength={100}
                       value={editListName}
-                      disabled={listNameSaving}
+                      disabled={mutationBusy}
                       onFocus={(event) => {
                         event.currentTarget.select()
                       }}
@@ -577,6 +354,7 @@ function App() {
                   <button
                     type="button"
                     className="list-name-button"
+                    disabled={mutationBusy}
                     aria-label={`Rename ${selectedSnapshot.list.name}`}
                     onClick={startEditingListName}
                   >
@@ -622,6 +400,7 @@ function App() {
                 type="text"
                 inputMode="numeric"
                 className="item-entry-quantity"
+                disabled={mutationBusy}
                 aria-label="Quantity"
                 value={newItemQuantity}
                 onFocus={(event) => {
@@ -636,6 +415,7 @@ function App() {
             <input
               type="text"
               className="item-entry-description"
+              disabled={mutationBusy}
               aria-label="Item"
               placeholder="Item"
               autoComplete="off"
@@ -649,7 +429,7 @@ function App() {
               type="submit"
               className="item-entry-add"
               disabled={
-                snapshotLoading ||
+                mutationBusy || snapshotLoading ||
                 newItemDescription.trim().length === 0
               }
             >
@@ -665,7 +445,7 @@ function App() {
                   hasCompletedItems ? 'checked' : ''
                 }`}
                 aria-label="Uncheck all completed items"
-                disabled={!hasCompletedItems || snapshotLoading}
+                disabled={mutationBusy || !hasCompletedItems || snapshotLoading}
                 onClick={() => {
                   void uncheckAllItems()
                 }}
@@ -686,7 +466,7 @@ function App() {
               <button
                 type="button"
                 className="secondary-button compact-button item-delete-all-button"
-                disabled={snapshotLoading}
+                disabled={mutationBusy || snapshotLoading}
                 onClick={() => {
                   void deleteAllOnlineItems()
                 }}
@@ -710,6 +490,7 @@ function App() {
                   }`}
                   onBlur={(event) => {
                     if (
+                      !mutationGate.current.isBusy() &&
                       editingItemId === item.id &&
                       !event.currentTarget.contains(event.relatedTarget)
                     ) {
@@ -722,6 +503,7 @@ function App() {
                     className={`item-check item-check-button ${
                       item.completed ? 'checked' : ''
                     }`}
+                    disabled={mutationBusy}
                     aria-label={
                       item.completed
                         ? `Uncheck ${item.description}`
@@ -744,6 +526,7 @@ function App() {
                           type="text"
                           inputMode="numeric"
                           className="item-edit-quantity"
+                          disabled={mutationBusy}
                           aria-label="Quantity"
                           value={editQuantity}
                           autoFocus={editingFocus === 'quantity'}
@@ -764,6 +547,7 @@ function App() {
                       <input
                         type="text"
                         className="item-edit-description"
+                        disabled={mutationBusy}
                         aria-label="Item"
                         autoComplete="off"
                         value={editDescription}
@@ -791,7 +575,7 @@ function App() {
                       <button
                         type="button"
                         className="secondary-button compact-button item-edit-action"
-                        disabled={editDescription.trim().length === 0}
+                        disabled={mutationBusy || editDescription.trim().length === 0}
                         onClick={() => {
                           void saveEditedItem(item)
                         }}
@@ -802,6 +586,7 @@ function App() {
                       <button
                         type="button"
                         className="secondary-button compact-button item-edit-action"
+                        disabled={mutationBusy}
                         onClick={cancelEditingItem}
                       >
                         Cancel
@@ -813,6 +598,7 @@ function App() {
                         <button
                           type="button"
                           className="item-quantity item-quantity-button"
+                          disabled={mutationBusy}
                           onClick={() => {
                             startEditingItem(item, 'quantity')
                           }}
@@ -824,6 +610,7 @@ function App() {
                       <button
                         type="button"
                         className="item-description item-description-button"
+                        disabled={mutationBusy}
                         onClick={() => {
                           startEditingItem(item, 'description')
                         }}
@@ -834,6 +621,7 @@ function App() {
                       <button
                         type="button"
                         className="secondary-button compact-button item-delete-button"
+                        disabled={mutationBusy}
                         onClick={() => {
                           void deleteOnlineItem(item)
                         }}
