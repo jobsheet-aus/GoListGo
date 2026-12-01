@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { OnlineList, OnlineItemSnapshot, OnlineListSnapshot, ListSyncSnapshot } from './types'
 import { OnlineListName, OnlineListStatus } from './OnlineListName'
@@ -74,6 +75,18 @@ export function OpenList({
   openOnlineList,
   message,
 }: OpenListProps) {
+  const newItemInputRef = useRef<HTMLInputElement>(null)
+  const pendingItemFocus = useRef(false)
+
+  useEffect(() => {
+    if (!mutationBusy && pendingItemFocus.current) {
+      pendingItemFocus.current = false
+
+      if (newItemDescription === '') {
+        newItemInputRef.current?.focus()
+      }
+    }
+  }, [mutationBusy, newItemDescription])
   const activeItems =
     (selectedSnapshot.items ?? [])
       .filter((item) => item.deleted_at === null)
@@ -184,6 +197,7 @@ export function OpenList({
           className="item-entry-form"
           onSubmit={(event) => {
             event.preventDefault()
+            pendingItemFocus.current = true
             void addOnlineItem()
           }}
         >
@@ -207,6 +221,7 @@ export function OpenList({
           <input
             type="text"
             className="item-entry-description"
+            ref={newItemInputRef}
             disabled={mutationBusy}
             aria-label="Item"
             placeholder="Item"
