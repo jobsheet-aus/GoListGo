@@ -1,0 +1,447 @@
+import type { RefObject } from 'react'
+import type { OnlineList, OnlineItemSnapshot, OnlineListSnapshot, ListSyncSnapshot } from './types'
+import { OnlineListName, OnlineListStatus } from './OnlineListName'
+import { listKindLabel } from './listKindLabel'
+
+type OpenListProps = {
+  selectedSnapshot: ListSyncSnapshot & { list: OnlineListSnapshot }
+  onlineLists: OnlineList[]
+  editingListName: boolean
+  editListName: string
+  mutationBusy: boolean
+  setEditListName: (value: string) => void
+  cancelListRenameRef: RefObject<boolean>
+  saveEditedListName: () => Promise<void>
+  cancelEditingListName: () => void
+  startEditingListName: () => void
+  closeOnlineList: () => void
+  addOnlineItem: () => Promise<void>
+  newItemQuantity: string
+  setNewItemQuantity: (value: string) => void
+  newItemDescription: string
+  setNewItemDescription: (value: string) => void
+  snapshotLoading: boolean
+  uncheckAllItems: () => Promise<void>
+  deleteAllOnlineItems: () => Promise<void>
+  isMutationBusy: () => boolean
+  editingItemId: string | null
+  cancelEditingItem: () => void
+  updateOnlineItem: (item: OnlineItemSnapshot, completed: boolean) => Promise<void>
+  editQuantity: string
+  editingFocus: 'description' | 'quantity'
+  setEditQuantity: (value: string) => void
+  editDescription: string
+  setEditDescription: (value: string) => void
+  saveEditedItem: (item: OnlineItemSnapshot) => Promise<void>
+  startEditingItem: (item: OnlineItemSnapshot, focus: 'description' | 'quantity') => void
+  deleteOnlineItem: (item: OnlineItemSnapshot) => Promise<void>
+  openOnlineList: (id: string, refreshOnly?: boolean) => Promise<void>
+  message: string
+}
+
+export function OpenList({
+  selectedSnapshot,
+  onlineLists,
+  editingListName,
+  editListName,
+  mutationBusy,
+  setEditListName,
+  cancelListRenameRef,
+  saveEditedListName,
+  cancelEditingListName,
+  startEditingListName,
+  closeOnlineList,
+  addOnlineItem,
+  newItemQuantity,
+  setNewItemQuantity,
+  newItemDescription,
+  setNewItemDescription,
+  snapshotLoading,
+  uncheckAllItems,
+  deleteAllOnlineItems,
+  isMutationBusy,
+  editingItemId,
+  cancelEditingItem,
+  updateOnlineItem,
+  editQuantity,
+  editingFocus,
+  setEditQuantity,
+  editDescription,
+  setEditDescription,
+  saveEditedItem,
+  startEditingItem,
+  deleteOnlineItem,
+  openOnlineList,
+  message,
+}: OpenListProps) {
+  const activeItems =
+    (selectedSnapshot.items ?? [])
+      .filter((item) => item.deleted_at === null)
+      .sort((left, right) => {
+        if (left.completed !== right.completed) {
+          return left.completed ? 1 : -1
+        }
+
+        if (left.position !== right.position) {
+          return left.position - right.position
+        }
+
+        return left.created_at.localeCompare(right.created_at)
+      })
+
+  const hasCompletedItems =
+    activeItems.some((item) => item.completed)
+
+  const itemCount = activeItems.length
+
+  const currentListRole =
+    onlineLists.find(
+      (list) => list.id === selectedSnapshot.list?.id,
+    )?.role
+
+  const canRenameList =
+    currentListRole === 'owner'
+
+  return (
+    <main className="app-shell">
+      <section className="auth-panel list-panel">
+        <div className="list-header">
+          <div>
+            <p className="app-brand">JSimpleList</p>
+            <h1>
+              {editingListName ? (
+                <span className="list-name-with-status">
+                  <input
+                    type="text"
+                    className="list-name-edit"
+                    aria-label="List name"
+                    autoFocus
+                    maxLength={100}
+                    value={editListName}
+                    disabled={mutationBusy}
+                    onFocus={(event) => {
+                      event.currentTarget.select()
+                    }}
+                    onChange={(event) => {
+                      setEditListName(event.target.value)
+                    }}
+                    onBlur={() => {
+                      if (cancelListRenameRef.current) {
+                        cancelListRenameRef.current = false
+                        return
+                      }
+
+                      void saveEditedListName()
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        void saveEditedListName()
+                      } else if (event.key === 'Escape') {
+                        event.preventDefault()
+                        cancelEditingListName()
+                      }
+                    }}
+                  />
+
+                  <OnlineListStatus />
+                </span>
+              ) : canRenameList ? (
+                <button
+                  type="button"
+                  className="list-name-button"
+                  disabled={mutationBusy}
+                  aria-label={`Rename ${selectedSnapshot.list.name}`}
+                  onClick={startEditingListName}
+                >
+                  <OnlineListName
+                    name={selectedSnapshot.list.name}
+                  />
+                </button>
+              ) : (
+                <OnlineListName
+                  name={selectedSnapshot.list.name}
+                />
+              )}
+            </h1>
+            <p className="secondary">
+              {listKindLabel(selectedSnapshot.list.kind)}
+              {' · '}
+              {itemCount} {itemCount === 1 ? 'item' : 'items'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="secondary-button compact-button"
+            onClick={closeOnlineList}
+          >
+            Lists
+          </button>
+        </div>
+
+        <form
+          className="item-entry-form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void addOnlineItem()
+          }}
+        >
+          {selectedSnapshot.list.kind === 'SHOPPING' && (
+            <input
+              type="text"
+              inputMode="numeric"
+              className="item-entry-quantity"
+              disabled={mutationBusy}
+              aria-label="Quantity"
+              value={newItemQuantity}
+              onFocus={(event) => {
+                event.currentTarget.select()
+              }}
+              onChange={(event) => {
+                setNewItemQuantity(event.target.value)
+              }}
+            />
+          )}
+
+          <input
+            type="text"
+            className="item-entry-description"
+            disabled={mutationBusy}
+            aria-label="Item"
+            placeholder="Item"
+            autoComplete="off"
+            value={newItemDescription}
+            onChange={(event) => {
+              setNewItemDescription(event.target.value)
+            }}
+          />
+
+          <button
+            type="submit"
+            className="item-entry-add"
+            disabled={
+              mutationBusy || snapshotLoading ||
+              newItemDescription.trim().length === 0
+            }
+          >
+            Add
+          </button>
+        </form>
+
+        {activeItems.length > 0 && (
+          <div className="item-heading-row">
+            <button
+              type="button"
+              className={`item-check item-check-button ${
+                hasCompletedItems ? 'checked' : ''
+              }`}
+              aria-label="Uncheck all completed items"
+              disabled={mutationBusy || !hasCompletedItems || snapshotLoading}
+              onClick={() => {
+                void uncheckAllItems()
+              }}
+            >
+              {hasCompletedItems ? '✓' : ''}
+            </button>
+
+            {selectedSnapshot.list.kind === 'SHOPPING' && (
+              <span className="item-heading-quantity">
+                Qty
+              </span>
+            )}
+
+            <span className="item-heading-description">
+              Item
+            </span>
+
+            <button
+              type="button"
+              className="secondary-button compact-button item-delete-all-button"
+              disabled={mutationBusy || snapshotLoading}
+              onClick={() => {
+                void deleteAllOnlineItems()
+              }}
+            >
+              Delete all
+            </button>
+          </div>
+        )}
+
+        {activeItems.length === 0 ? (
+          <p className="secondary">
+            No items
+          </p>
+        ) : (
+          <div className="item-rows">
+            {activeItems.map((item) => (
+              <div
+                key={item.id}
+                className={`item-row ${
+                  item.completed ? 'completed' : ''
+                }`}
+                onBlur={(event) => {
+                  if (
+                    !isMutationBusy() &&
+                    editingItemId === item.id &&
+                    !event.currentTarget.contains(event.relatedTarget)
+                  ) {
+                    cancelEditingItem()
+                  }
+                }}
+              >
+                <button
+                  type="button"
+                  className={`item-check item-check-button ${
+                    item.completed ? 'checked' : ''
+                  }`}
+                  disabled={mutationBusy}
+                  aria-label={
+                    item.completed
+                      ? `Uncheck ${item.description}`
+                      : `Check ${item.description}`
+                  }
+                  onClick={() => {
+                    void updateOnlineItem(
+                      item,
+                      !item.completed,
+                    )
+                  }}
+                >
+                  {item.completed ? '✓' : ''}
+                </button>
+
+                {editingItemId === item.id ? (
+                  <>
+                    {selectedSnapshot.list?.kind === 'SHOPPING' && (
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        className="item-edit-quantity"
+                        disabled={mutationBusy}
+                        aria-label="Quantity"
+                        value={editQuantity}
+                        autoFocus={editingFocus === 'quantity'}
+                        onFocus={(event) => {
+                          event.currentTarget.select()
+                        }}
+                        onChange={(event) => {
+                          setEditQuantity(event.target.value)
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') {
+                            cancelEditingItem()
+                          }
+                        }}
+                      />
+                    )}
+
+                    <input
+                      type="text"
+                      className="item-edit-description"
+                      disabled={mutationBusy}
+                      aria-label="Item"
+                      autoComplete="off"
+                      value={editDescription}
+                      autoFocus={editingFocus === 'description'}
+                      onFocus={(event) => {
+                        const length = event.currentTarget.value.length
+                        event.currentTarget.setSelectionRange(
+                          length,
+                          length,
+                        )
+                      }}
+                      onChange={(event) => {
+                        setEditDescription(event.target.value)
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          void saveEditedItem(item)
+                        } else if (event.key === 'Escape') {
+                          cancelEditingItem()
+                        }
+                      }}
+                    />
+
+                    <button
+                      type="button"
+                      className="secondary-button compact-button item-edit-action"
+                      disabled={mutationBusy || editDescription.trim().length === 0}
+                      onClick={() => {
+                        void saveEditedItem(item)
+                      }}
+                    >
+                      Save
+                    </button>
+
+                    <button
+                      type="button"
+                      className="secondary-button compact-button item-edit-action"
+                      disabled={mutationBusy}
+                      onClick={cancelEditingItem}
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {selectedSnapshot.list?.kind === 'SHOPPING' && (
+                      <button
+                        type="button"
+                        className="item-quantity item-quantity-button"
+                        disabled={mutationBusy}
+                        onClick={() => {
+                          startEditingItem(item, 'quantity')
+                        }}
+                      >
+                        {item.quantity ?? ''}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="item-description item-description-button"
+                      disabled={mutationBusy}
+                      onClick={() => {
+                        startEditingItem(item, 'description')
+                      }}
+                    >
+                      {item.description}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="secondary-button compact-button item-delete-button"
+                      disabled={mutationBusy}
+                      onClick={() => {
+                        void deleteOnlineItem(item)
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="secondary-button compact-button"
+          disabled={snapshotLoading}
+          onClick={() => {
+            void openOnlineList(selectedSnapshot.list!.id)
+          }}
+        >
+          {snapshotLoading ? 'Refreshing' : 'Refresh'}
+        </button>
+
+        {message && (
+          <p className="message">{message}</p>
+        )}
+      </section>
+    </main>
+  )
+}
