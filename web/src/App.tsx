@@ -1,56 +1,9 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
-import { useAuth } from './auth/useAuth'
+import { useCallback, useRef, useState } from 'react'
 import { AuthPanel } from './auth/AuthPanel'
-import {
-  browserClientInstanceId,
-  supabase,
-} from './lib/supabase'
-import { isCurrentRequest, isWithdrawnSnapshot } from './accessReconciliation'
+import { browserClientInstanceId, supabase } from './lib/supabase'
+import { useOnlineLists } from './lists/useOnlineLists'
+import type { OnlineItemSnapshot } from './lists/types'
 import './App.css'
-
-type OnlineList = {
-  id: string
-  name: string
-  kind: string
-  role: string
-  position: number
-}
-
-type OnlineItemSnapshot = {
-  id: string
-  list_id: string
-  description: string
-  quantity: number | null
-  completed: boolean
-  position: number
-  created_at: string
-  updated_at: string
-  deleted_at: string | null
-}
-
-type OnlineListSnapshot = {
-  id: string
-  owner_id: string
-  name: string
-  kind: string
-  created_at: string
-  updated_at: string
-  deleted_at: string | null
-}
-
-type ListSyncSnapshot = {
-  state: string
-  list_id?: string
-  list?: OnlineListSnapshot
-  items?: OnlineItemSnapshot[]
-  deleted_at?: string
-  removed_at?: string
-}
 
 function OnlineListName({ name }: { name: string }) {
   return (
@@ -89,11 +42,6 @@ function OnlineListName({ name }: { name: string }) {
 
 function App() {
   const [message, setMessage] = useState('')
-  const [onlineLists, setOnlineLists] = useState<OnlineList[]>([])
-  const [listsLoading, setListsLoading] = useState(false)
-  const [selectedSnapshot, setSelectedSnapshot] =
-    useState<ListSyncSnapshot | null>(null)
-  const [snapshotLoading, setSnapshotLoading] = useState(false)
   const [newItemDescription, setNewItemDescription] = useState('')
   const [newItemQuantity, setNewItemQuantity] = useState('1')
   const [editingItemId, setEditingItemId] = useState<string | null>(null)
@@ -109,18 +57,7 @@ function App() {
   const [newListKind, setNewListKind] = useState('TODO')
   const [listCreating, setListCreating] = useState(false)
   const cancelListRenameRef = useRef(false)
-  const accountRef = useRef<string | null>(null)
-  const accountGeneration = useRef(0)
-  const discoveryRequest = useRef(0)
-  const snapshotRequest = useRef(0)
-  const selectedListRef = useRef<string | null>(null)
-  const accessibleIds = useRef<Set<string> | null>(null)
-
-  const closeOnlineList = useCallback(() => {
-    selectedListRef.current = null
-    snapshotRequest.current += 1
-    setSelectedSnapshot(null)
-    setSnapshotLoading(false)
+  const resetListEditing = useCallback(() => {
     setEditingItemId(null)
     setEditingListName(false)
     setEditDescription('')
@@ -130,87 +67,17 @@ function App() {
     setNewItemQuantity('1')
   }, [])
 
-  const handleAccountChange = useCallback((nextAccount: string | null) => {
-    if (accountRef.current !== nextAccount) {
-      accountRef.current = nextAccount
-      accountGeneration.current += 1
-      discoveryRequest.current += 1
-      accessibleIds.current = null
-      closeOnlineList()
-      setOnlineLists([])
-      setListsLoading(false)
-      setListCreating(false)
-      setCreatingList(false)
-      setMessage('')
-    }
-  }, [closeOnlineList])
-
-  const invalidateRequests = useCallback(() => {
-    accountGeneration.current += 1
-    discoveryRequest.current += 1
-    snapshotRequest.current += 1
+  const resetAccountUi = useCallback(() => {
+    setListCreating(false)
+    setCreatingList(false)
   }, [])
 
-  const auth = useAuth(handleAccountChange, invalidateRequests)
+  const {
+    auth, onlineLists, listsLoading, selectedSnapshot, snapshotLoading,
+    closeOnlineList, loadOnlineLists, openOnlineList,
+    getAccountGeneration, isCurrentAccount,
+  } = useOnlineLists(resetListEditing, resetAccountUi, setMessage)
   const { session, authReady, busy, signOut, message: authMessage } = auth
-  const accountId = session?.user.id ?? null
-
-  const loadOnlineLists = useCallback(async (userId: string) => {
-    if (accountRef.current !== userId) return
-    const generation = accountGeneration.current
-    const request = ++discoveryRequest.current
-    setListsLoading(true)
-    const { data, error } = await supabase.rpc('get_my_online_lists')
-    if (!isCurrentRequest(userId, generation, request, accountRef.current,
-        accountGeneration.current, discoveryRequest.current)) return
-    setListsLoading(false)
-    if (error) {
-      setMessage(error.message)
-      return
-    }
-    if (!Array.isArray(data)) {
-      setMessage('Could not verify online lists')
-      return
-    }
-    const loadedLists = data as OnlineList[]
-    const ids = new Set(loadedLists.map(list => list.id))
-    accessibleIds.current = ids
-    if (selectedListRef.current && !ids.has(selectedListRef.current)) {
-      closeOnlineList()
-    }
-    setOnlineLists(loadedLists)
-  }, [closeOnlineList])
-
-  useEffect(() => {
-    if (!accountId) return
-    let cancelled = false
-    const reconcile = () => {
-      if (!cancelled) void loadOnlineLists(accountId)
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') reconcile()
-    }
-    const channel = supabase.channel(`jsimplelist:account:${accountId}`, {
-      config: { private: true },
-    }).on('broadcast', { event: 'access_changed' }, reconcile)
-    // Auth is managed by the Supabase client; explicitly initialise it before joining.
-    void supabase.realtime.setAuth().then(() => {
-      if (!cancelled) channel.subscribe(status => {
-        if (status === 'SUBSCRIBED') reconcile()
-      })
-    }).catch((error: unknown) => {
-      if (!cancelled) setMessage(error instanceof Error ? error.message : 'Could not start account sync')
-    })
-    reconcile()
-    document.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('online', reconcile)
-    return () => {
-      cancelled = true
-      document.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('online', reconcile)
-      void supabase.removeChannel(channel)
-    }
-  }, [accountId, loadOnlineLists])
 
   async function createOnlineList() {
     if (!session || listCreating) {
@@ -224,7 +91,7 @@ function App() {
     }
 
     const creationAccount = session.user.id
-    const creationGeneration = accountGeneration.current
+    const creationGeneration = getAccountGeneration()
     const listId = crypto.randomUUID()
     const now = new Date().toISOString()
     const nextPosition =
@@ -247,7 +114,7 @@ function App() {
       },
     )
 
-    if (accountRef.current !== creationAccount || accountGeneration.current !== creationGeneration) return
+    if (!isCurrentAccount(creationAccount, creationGeneration)) return
     setListCreating(false)
 
     if (error) {
@@ -260,7 +127,7 @@ function App() {
     setNewListKind('TODO')
 
     await loadOnlineLists(creationAccount)
-    if (accountRef.current !== creationAccount || accountGeneration.current !== creationGeneration) return
+    if (!isCurrentAccount(creationAccount, creationGeneration)) return
     await openOnlineList(listId)
   }
 
@@ -602,75 +469,6 @@ function App() {
 
     await openOnlineList(list.id, true)
   }
-
-  const openOnlineList = useCallback(
-    async (listId: string, refreshOnly = false) => {
-      if (!accountId || accountRef.current !== accountId) return
-      if (refreshOnly && selectedListRef.current !== listId) return
-      if (accessibleIds.current && !accessibleIds.current.has(listId)) return
-      if (!refreshOnly && selectedListRef.current !== listId) closeOnlineList()
-      const generation = accountGeneration.current
-      const request = ++snapshotRequest.current
-      selectedListRef.current = listId
-      setSnapshotLoading(true)
-      const { data, error } = await supabase.rpc('get_list_sync_snapshot', {
-        target_list_id: listId,
-      })
-      if (!isCurrentRequest(accountId, generation, request, accountRef.current,
-          accountGeneration.current, snapshotRequest.current) || selectedListRef.current !== listId) return
-      setSnapshotLoading(false)
-      if (error) {
-        setMessage(error.message)
-        // A transport failure is not proof that membership has been withdrawn.
-        await loadOnlineLists(accountId)
-        return
-      }
-      const snapshot = data as ListSyncSnapshot | null
-      if (snapshot && isWithdrawnSnapshot(snapshot.state)) {
-        // Invalidate discovery started before this authoritative withdrawal.
-        discoveryRequest.current += 1
-        accessibleIds.current?.delete(listId)
-        closeOnlineList()
-        setOnlineLists(previous => previous.filter(list => list.id !== listId))
-        setMessage('List is no longer available')
-        await loadOnlineLists(accountId)
-        return
-      }
-      if (!snapshot || snapshot.state !== 'active' || snapshot.list?.id !== listId) {
-        setMessage('Could not verify list contents')
-        return
-      }
-      if (accessibleIds.current && !accessibleIds.current.has(listId)) return
-      setMessage('')
-      setSelectedSnapshot(snapshot)
-    },
-    [accountId, closeOnlineList, loadOnlineLists],
-  )
-
-  useEffect(() => {
-    const listId = selectedSnapshot?.list?.id
-    if (!accountId || !listId) return
-    let cancelled = false
-    const refresh = () => {
-      if (!cancelled) void openOnlineList(listId, true)
-    }
-    const channel = supabase.channel(`jsimplelist:list:${listId}`, {
-      config: { private: true },
-    }).on('broadcast', { event: 'list_changed' }, ({ payload }) => {
-      if (payload?.origin_client_id !== browserClientInstanceId) refresh()
-    })
-    void supabase.realtime.setAuth().then(() => {
-      if (!cancelled) channel.subscribe(status => {
-        if (status === 'SUBSCRIBED') refresh()
-      })
-    }).catch((error: unknown) => {
-      if (!cancelled) setMessage(error instanceof Error ? error.message : 'Could not start realtime sync')
-    })
-    return () => {
-      cancelled = true
-      void supabase.removeChannel(channel)
-    }
-  }, [accountId, selectedSnapshot?.list?.id, openOnlineList])
 
   if (!authReady) {
     return <AuthPanel {...auth} />
