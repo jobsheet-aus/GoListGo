@@ -1,0 +1,29 @@
+.sharing-navigation {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.sharing-navigation button, .sharing-row button {
+  width: auto;
+}
+.sharing-invite-form, .sharing-invitation {
+  display: grid;
+  gap: 0.5rem;
+}
+.sharing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.sharing-invitation {
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.owner-sharing p {
+  margin-block: 0;
+}

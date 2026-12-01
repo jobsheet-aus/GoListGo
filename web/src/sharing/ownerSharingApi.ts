@@ -1,0 +1,68 @@
+import { supabase } from '../lib/supabase'
+
+export type Member = { user_id: string; email: string | null }
+export type OutgoingInvitation = {
+  id: string
+  invited_email: string
+  expires_at: string
+  email_attempted_at: string | null
+  email_sent_at: string | null
+}
+
+export async function loadSharing(listId: string) {
+  const [members, invitations] = await Promise.all([
+    supabase.rpc('get_owner_list_member_emails', { target_list_id: listId }),
+    supabase.from('list_invitations')
+      .select('id,invited_email,expires_at,email_attempted_at,email_sent_at')
+      .eq('list_id', listId).is('accepted_at', null).is('cancelled_at', null)
+      .order('created_at'),
+  ])
+  if (members.error || invitations.error || !Array.isArray(members.data) || !Array.isArray(invitations.data)) {
+    throw new Error('Could not load sharing details')
+  }
+  return { members: members.data as Member[], invitations: invitations.data as OutgoingInvitation[] }
+}
+
+export async function sendInvitation(listId: string, email: string, resendInvitationId?: string) {
+  const { data, error } = await supabase.functions.invoke('invite-list', {
+    body: { listId, email, ...(resendInvitationId ? { resendInvitationId } : {}) },
+  })
+  if (error) {
+    // Use only known server error codes, never arbitrary response text.
+    const context = (error as { context?: unknown }).context
+    if (context instanceof Response) {
+      const result = await context.json().catch(() => null)
+      switch (result?.code) {
+        case 'ALREADY_MEMBER': throw new Error('This person is already a member')
+        case 'INVITATION_PENDING': throw new Error('An invitation is already pending')
+        case 'RATE_LIMITED': throw new Error('Invitation sending limit reached; try again later')
+        case 'INVITATION_INACTIVE': throw new Error('Invitation is no longer active')
+        case 'INVALID_REQUEST': throw new Error('Check the recipient email address')
+        case 'INVITATION_UNAVAILABLE': throw new Error('Invitation cannot be sent')
+      }
+    }
+    throw new Error('Could not confirm invitation outcome')
+  }
+  if (typeof data?.invitationId !== 'string' || typeof data.emailAccepted !== 'boolean') {
+    throw new Error('Could not confirm invitation outcome')
+  }
+  return data.emailAccepted
+    ? 'Email accepted by delivery provider'
+    : 'Invitation saved, but email submission is unconfirmed'
+}
+
+export async function cancelInvitation(listId: string, id: string) {
+  const { error } = await supabase.rpc('cancel_list_invitation', {
+    target_list_id: listId, target_invitation_id: id,
+  })
+  if (error) throw new Error('Could not cancel invitation')
+  return 'Invitation cancelled'
+}
+
+export async function removeMember(listId: string, id: string) {
+  const { error } = await supabase.rpc('remove_list_member', {
+    target_list_id: listId, target_user_id: id,
+  })
+  if (error) throw new Error('Could not remove member')
+  return 'Member removed'
+}

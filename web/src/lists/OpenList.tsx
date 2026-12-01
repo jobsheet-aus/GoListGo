@@ -16,6 +16,7 @@ type OpenListProps = {
   cancelEditingListName: () => void
   startEditingListName: () => void
   closeOnlineList: () => void
+  onSharing?: () => void
   addOnlineItem: () => Promise<void>
   newItemQuantity: string
   setNewItemQuantity: (value: string) => void
@@ -52,6 +53,7 @@ export function OpenList({
   cancelEditingListName,
   startEditingListName,
   closeOnlineList,
+  onSharing,
   addOnlineItem,
   newItemQuantity,
   setNewItemQuantity,
@@ -184,13 +186,11 @@ export function OpenList({
             </p>
           </div>
 
-          <button
-            type="button"
-            className="secondary-button compact-button"
-            onClick={closeOnlineList}
-          >
-            Lists
-          </button>
+          <div className="sharing-navigation">
+            {onSharing && <button type="button" className="secondary-button compact-button"
+              disabled={mutationBusy || editingListName || editingItemId !== null} onClick={onSharing}>Sharing</button>}
+            <button type="button" className="secondary-button compact-button" onClick={closeOnlineList}>Lists</button>
+          </div>
         </div>
 
         <form

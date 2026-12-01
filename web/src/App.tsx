@@ -8,10 +8,12 @@ import { OpenList } from './lists/OpenList'
 import { MyLists } from './lists/MyLists'
 import { PendingInvitations } from './sharing/PendingInvitations'
 import { readInvitationLink } from './sharing/invitationLink'
+import { OwnerSharing } from './sharing/OwnerSharing'
 import './App.css'
 
 function App() {
   const [message, setMessage] = useState('')
+  const [sharingOpen, setSharingOpen] = useState(false)
   const [invitationLink, setInvitationLink] = useState(() =>
     readInvitationLink(window.location.pathname, window.location.search))
 
@@ -36,6 +38,7 @@ function App() {
   const [listCreating, setListCreating] = useState(false)
   const cancelListRenameRef = useRef(false)
   const resetListEditing = useCallback(() => {
+    setSharingOpen(false)
     mutationGate.current.invalidate()
     setMutationBusy(false)
     setListCreating(false)
@@ -228,6 +231,19 @@ function App() {
   }
 
   if (session && selectedSnapshot?.list) {
+    const list = selectedSnapshot.list
+    const isOwner = onlineLists.some(entry => entry.id === list.id && entry.role === 'owner')
+    if (sharingOpen && isOwner) {
+      return <OwnerSharing
+        key={`${session.user.id}:${list.id}`}
+        accountId={session.user.id}
+        listId={list.id}
+        listName={list.name}
+        getAccountGeneration={getAccountGeneration}
+        isCurrentAccount={isCurrentAccount}
+        onDone={() => setSharingOpen(false)}
+      />
+    }
     return (
       <OpenList
         selectedSnapshot={{ ...selectedSnapshot, list: selectedSnapshot.list }}
@@ -241,6 +257,7 @@ function App() {
         cancelEditingListName={cancelEditingListName}
         startEditingListName={startEditingListName}
         closeOnlineList={closeOnlineList}
+        onSharing={isOwner ? () => setSharingOpen(true) : undefined}
         addOnlineItem={addOnlineItem}
         newItemQuantity={newItemQuantity}
         setNewItemQuantity={setNewItemQuantity}
