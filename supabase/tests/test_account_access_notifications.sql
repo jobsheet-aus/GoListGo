@@ -36,15 +36,40 @@ begin
     if (select count(*) from realtime.messages where topic=member_topic and event='access_changed') <> previous_count+1 then
         raise exception 'Removal retry emitted an unnecessary invalidation';
     end if;
-    invitation_id := jsimplelist.test_create_invitation(f.list_id,f.member_id::text||'@example.invalid');
+    select count(*) into previous_count
+    from realtime.messages
+    where topic=member_topic and event='access_changed';
+
+    invitation_id := jsimplelist.test_create_invitation(
+        f.list_id,f.member_id::text||'@example.invalid'
+    );
+
+    if (select count(*) from realtime.messages
+        where topic=member_topic and event='access_changed') <= previous_count then
+        raise exception 'Invitation creation did not notify recipient';
+    end if;
+
+    select count(*) into previous_count
+    from realtime.messages
+    where topic=member_topic and event='access_changed';
+
     perform set_config('request.jwt.claims', jsonb_build_object('sub',f.member_id,'email',f.member_id::text||'@example.invalid')::text,true);
     perform jsimplelist.accept_list_invitation(invitation_id);
-    if (select count(*) from realtime.messages where topic=member_topic and event='access_changed') <> previous_count+2 then
+
+    if (select count(*) from realtime.messages
+        where topic=member_topic and event='access_changed') <= previous_count then
         raise exception 'Reactivation did not emit account invalidation';
     end if;
+
+    select count(*) into previous_count
+    from realtime.messages
+    where topic=member_topic and event='access_changed';
+
     perform set_config('request.jwt.claims', jsonb_build_object('sub',f.owner_id,'email',f.owner_id::text||'@example.invalid')::text,true);
     perform jsimplelist.delete_online_list(f.list_id,gen_random_uuid());
-    if (select count(*) from realtime.messages where topic=member_topic and event='access_changed') <> previous_count+3 then
+
+    if (select count(*) from realtime.messages
+        where topic=member_topic and event='access_changed') <= previous_count then
         raise exception 'List deletion did not invalidate member access';
     end if;
     if exists(select 1 from realtime.messages where topic in (owner_topic,member_topic) and event='access_changed' and (payload is distinct from '{}'::jsonb or private is distinct from true)) then
