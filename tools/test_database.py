@@ -195,6 +195,116 @@ def test_concurrent_revocation():
             first.stdout.close()
 
 
+def test_concurrent_invitation_sending():
+    """Competing requests across lists must share the sender cooldown."""
+    import json
+    from threading import Barrier
+    from concurrent.futures import ThreadPoolExecutor
+
+    owner, first_list, second_list = (
+        str(uuid.uuid4()) for _ in range(3)
+    )
+
+    sender_email = owner + '@example.invalid'
+    recipient_email = str(uuid.uuid4()) + '@example.invalid'
+
+    sql(DB, query=(
+        "INSERT INTO auth.users(id,email,email_confirmed_at) "
+        f"VALUES ('{owner}','{sender_email}',now())"
+    ))
+
+    claims = json.dumps({
+        'sub': owner,
+        'email': sender_email,
+    })
+
+    for list_id in (first_list, second_list):
+        sql(DB, query=(
+            "SET ROLE authenticated; "
+            f"SET request.jwt.claims = '{claims}'; "
+            "SELECT jsimplelist.create_online_list_atomic("
+            f"'{list_id}','Invitation race','TODO',0,"
+            f"now(),now(),'[]'::jsonb,'{uuid.uuid4()}');"
+        ))
+
+    args = [
+        'psql', '-X', '-w', '-h', HOST, '-p', PORT,
+        '-U', 'postgres', '-d', DB,
+        '-v', 'ON_ERROR_STOP=1', '-Atq',
+    ]
+
+    barrier = Barrier(2)
+
+    def request(list_id):
+        barrier.wait(timeout=10)
+
+        query = (
+            "SET ROLE service_role; "
+            "SELECT jsimplelist.prepare_list_invitation("
+            f"'{owner}','{list_id}','{recipient_email}');"
+        )
+
+        return subprocess.run(
+            args + ['-c', query],
+            env=ENV,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(request, first_list)
+        second = pool.submit(request, second_list)
+
+        results = [
+            first.result(timeout=35),
+            second.result(timeout=35),
+        ]
+
+    successful = [r for r in results if r.returncode == 0]
+    rejected = [r for r in results if r.returncode != 0]
+
+    if len(successful) != 1 or len(rejected) != 1:
+        raise RuntimeError(
+            'Concurrent invitation requests did not produce '
+            f'exactly one authorisation: {results}'
+        )
+
+    if (
+        'Please wait before inviting this recipient again'
+        not in rejected[0].stderr
+    ):
+        raise RuntimeError(
+            'Unexpected concurrent invitation rejection: '
+            + rejected[0].stderr
+        )
+
+    result = json.loads(successful[0].stdout)
+
+    uuid.UUID(result['invitation_id'])
+
+    state = sql(
+        DB,
+        query=(
+            "SELECT "
+            "(SELECT count(*) FROM "
+            "jsimplelist_private.invitation_send_attempts "
+            f"WHERE sender_id='{owner}'), "
+            "(SELECT count(*) FROM jsimplelist.list_invitations "
+            f"WHERE invited_by='{owner}' "
+            f"AND invited_email='{recipient_email}')"
+        ),
+        capture=True,
+    ).strip()
+
+    if state != '1|1':
+        raise RuntimeError(
+            f'Concurrent invitation state inconsistent: {state}'
+        )
+
+    print('PASS: concurrent invitation sending', flush=True)
+
+
 def main():
     # Never run against the ordinary development server or an arbitrary PG target.
     path = sql('postgres', query='SHOW data_directory', capture=True).strip()
@@ -218,6 +328,7 @@ def main():
             sql(DB, file=file)
         test_concurrent_conversion()
         test_concurrent_revocation()
+        test_concurrent_invitation_sending()
         print('PASS: database migrations and regression tests')
     finally:
         sql('postgres', query=f'DROP DATABASE {DB}')
