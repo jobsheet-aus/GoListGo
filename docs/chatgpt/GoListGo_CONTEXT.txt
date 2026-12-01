@@ -8,7 +8,8 @@ Legacy published application ID: au.com.jobsheet.jsimplelist
 Local project: D:\GoListGo
 Public repository: https://github.com/jobsheet-aus/GoListGo
 Branch: main
-Purpose: Small local-first native Android list app with optional online sync and sharing. List kinds: TODO, SHOPPING and DISCUSSION. Shopping includes quantity.
+Purpose: Simple list management across a complete browser application and native local-first Android application. List kinds: TODO, SHOPPING and DISCUSSION. Shopping includes quantity.
+Development: browser-first for online functionality, followed by native Android alignment. See GoListGo_RULES.txt and docs/FEATURES.md.
 
 RELAUNCH CHECKPOINT - 29 NOVEMBER 2026
 -------------------------------------
@@ -26,7 +27,7 @@ RELAUNCH CHECKPOINT - 29 NOVEMBER 2026
 RELAUNCH REMAINING WORK
 ----------------------
 - Verify Cloudflare Pages and DigitalOcean Git integrations before pushing or deploying.
-- Consolidate public traffic on golistgo.net; proposed browser host app.golistgo.net. Migrate legal/support pages, email sender, invitation handoff and verified App Links deliberately. Keep legacy endpoints working for old installations.
+- Marketing and browser hosts are golistgo.net and app.golistgo.net on Cloudflare. Complete legal/support pages, authentication URLs and verified App Links. Retain legacy hosting until replacement infrastructure is verified; retire legacy invitation authentication at coordinated cutover.
 - Retain current Supabase project, user UUIDs, memberships, data, schema and migration history. Do not rename internal contracts merely for branding.
 - Establish new Play listing using developer-owned app-signing key and separate upload key. Verify signing certificates and update interoperability. Decide public version before submission; current source inherited version 2.1/code 9.
 - Plan local-only data migration and retirement of old application; new package cannot directly access old app-private storage. Never upload local lists implicitly.
@@ -196,7 +197,7 @@ Open-list header:
 AUTH / PROFILE / ACCOUNT
 ------------------------
 - `AuthRepository.kt` uses Supabase six-digit email OTP authentication.
-- OTP delivery through Supabase Auth -> Resend SMTP -> `jsimplelist@jobsheet.com.au` is proven.
+- OTP delivery through Supabase Auth and Resend SMTP is proven; the new golistgo.net sender has been configured and browser OTP tested.
 - Session persists across normal app close/reopen.
 - Re-authenticating the same email returns the same Supabase user UUID.
 - Sign out is non-destructive and separate from account deletion.
@@ -238,37 +239,27 @@ ONLINE ACCOUNT / OWNERSHIP
 
 SUPABASE / SHARING BACKEND
 --------------------------
-Canonical migrations live under `supabase/migrations` and are applied through the project Supabase CLI migration workflow.
+Canonical migrations: supabase/migrations. Hosted project: xislrkkifqayznsgwzno. Internal schema and realtime topics retain jsimplelist.
 
-Hosted project ref:
-    xislrkkifqayznsgwzno
+Hosted baseline retains the legacy invitation system. The replacement is implemented and committed locally, but its database migrations and delivery functions have NOT been deployed. A coordinated browser/backend cutover is required.
 
-Important deployed components:
-- custom `jsimplelist` schema exposed for Data API
-- profiles, lists, memberships, invitations, item tombstones, list discovery/sync, account cleanup and attribution
-- persistent notifications + durable `push_outbox`
-- Firebase device registration using FID and persistent per-install client UUID
-- recipient maturity classification ACTIVE_ANDROID / KNOWN_USER / GREEN
-- purpose-specific GREEN invitation handoff
-- hosted Edge Functions: `delete-account`, `invite-list`, `send-push-outbox`, `invitation-handoff`
+The replacement uses one invitation workflow: owner supplies email; database authorises sending; every recipient receives the same email; registered Android devices may receive supplementary FCM push; recipient signs in normally and accepts or declines a pending invitation. Invitation UUIDs identify invitations, never authenticate accounts. URL: https://app.golistgo.net/invite?id=INVITATION_UUID. No private invitation details before authentication. Use an existing matching session without additional authentication; offer account switching when the invitation is not available to the current account, without disclosing recipient identity.
 
-GREEN invitation flow:
-- `invite-list` emails GREEN recipients one opaque `https://jslist.jobsheet.com.au/invite?h=...` continuation.
-- Handoff token is 32 random bytes; only SHA-256 is stored; expiry is 24 hours.
-- Passive browser inspect grants nothing; explicit `Join list` is the redemption boundary.
-- Server bootstraps/redeems the invited Supabase identity and then calls authoritative `accept_list_invitation()`.
-- Private-browser testing with a never-used email proved the GREEN flow end to end.
+Authority and lifecycle:
+- Verified sender identity, derived server-side; only owners invite. Email includes sender display name, verified address and actual expiry.
+- Seven-day expiry; resend preserves invitation ID and original expiry.
+- Rolling 24-hour limits: 20 attempts per sender, three per sender-recipient pair; ten-minute pair cooldown across lists. Failed attempts count. Independent history survives cancellation; authorisation serialised per sender.
+- Recipients can block/unblock stable sender UUIDs. Blocking cancels outstanding invitations, not existing memberships. Account deletion cascades to private records.
+- Email acceptance by provider is not inbox delivery. Failed email does not invalidate invitation. Latest successful delivery state compares email_sent_at with email_attempted_at.
+- Server-only RPCs: prepare_list_invitation and record_invitation_email_sent. Recipient RPCs: get_my_pending_invitations, accept_list_invitation, decline_list_invitation, block_invitation_sender, unblock_invitation_sender, get_my_invitation_blocks. Owner operations: cancel_list_invitation, remove_list_member. Inspect actual signatures in migrations.
+- Replacement invite-list accepts listId, email and optional resendInvitationId; returns invitationId, email, listId, expiresAt, emailAccepted, emailStatusRecorded, pushTargets, pushSent.
+- Replacement migrations: 20261201022209_simplify_invitation_foundation.sql, 20261201023222_invitation_sending_authority.sql, 20261201023641_remove_legacy_invitation_authority.sql. Legacy public replace_list_invitation authority removed locally.
+- Firebase JWT signing and transport shared in supabase/functions/_shared/firebase.ts by invite-list and send-push-outbox.
+- Existing hosted member-join notification fan-out remains in migration 20260902120431_notify_all_members_on_join.sql. Preserve durable push outbox and account-safe routing; do not add duplicate in-app push fallback.
 
-Member-join notification fan-out:
-- Implemented in migration `20260902120431_notify_all_members_on_join.sql`.
-- Successful `accept_list_invitation()` creates an `invitation_accepted` notification for every other active list member, excluding the joining member.
-- Notification insertion is non-authoritative/non-blocking and feeds the durable push outbox.
-- Migration is applied to hosted Supabase.
+Local validation passed: python tools/test_database.py; deno check supabase/functions; deno test --allow-env supabase/functions (16 tests at this checkpoint). Database replay covers ownership, verification, permissions, rate limits, blocking, expiry, resend, concurrency, membership and private record cleanup. External HTTP mocked; real delivery not yet verified.
 
-Push state:
-- FCM invitation, accepted/join and declined pushes work on real Android devices.
-- Notification taps route account-safely to relevant invitation/list.
-- The removed automatic in-app `Sharing update` notification fallback must not be reintroduced.
+Before cutover: verify current Auth identity rather than stale JWT email claims; exclude expired invitations from active owner views; review opportunistic rate-history cleanup; retire legacy handoff authentication; verify hosted import.meta.main entry point, CORS, Resend and FCM. Do not deploy backend in isolation.
 
 LIST SYNC / REALTIME
 --------------------
@@ -327,40 +318,15 @@ Agreed final concurrency policy for the next phase:
 
 ANDROID INVITATION FOLLOW-UP
 ----------------------------
-- Browser GREEN onboarding is proven.
-- Android `/auth/invite` handling does not yet implement the final opaque `h` one-click capability.
-- App-not-installed -> Play install -> resume handling is not yet proven.
-- Verification-code rate-limit fields/RPCs from the abandoned two-step GREEN design still require later cleanup or deliberate repurposing.
+Align native Android with the tested browser invitation workflow after browser completion. Retain native Kotlin, Room, local-only lists, explicit online conversion and account-safe offline caching. Remove legacy recipient classification and handoff authentication paths deliberately. Verify new package App Links, notifications, account switching, pending invitations and membership reconciliation on real devices. Existing local sharing/conversion and access-reconciliation changes are not yet a complete replacement invitation workflow.
 
 BROWSER CLIENT
 --------------
-Browser app:
-    https://jslist.jobsheet.com.au
-Source:
-    web/
-Hosting:
-    DigitalOcean App Platform Static Site, SYD1
+Browser: https://app.golistgo.net; source: web/ (React, TypeScript, Vite); hosting: Cloudflare. Legacy DigitalOcean host https://jslist.jobsheet.com.au remains pending retirement.
 
-Current proven browser behaviour:
-- Email OTP sign-in and persistent session.
-- Discovers active online lists and opens authoritative snapshots.
-- Item add/edit/tick/untick/delete syncs with Android.
-- Bulk Uncheck all implemented.
-- Inline list rename implemented through controlled RPC.
-- Private per-list realtime works with origin suppression.
-- Browser exposes only online-backed lists; local-only Android lists never appear.
-- Browser list creation is implemented through `create_online_list`.
-- Commit: `b378bf5 Add browser list creation`.
+Existing browser implementation: OTP and session restoration, online list discovery/creation/rename, item add/edit/delete/check/uncheck, quantity, bulk uncheck/delete, private list/account realtime and access reconciliation. Account generation and discovery/snapshot request guards reject stale responses. Local-only Android lists are never exposed.
 
-Browser follow-up:
-- stale selected-list cleanup after remote deletion/removal
-- account-level realtime discovery for membership/new-list UUID changes
-- complete list management including delete
-- authenticated browser self-service account deletion
-- mature sharing/member-management UX
-- possible Undo for bulk Uncheck all
-- browser/shared-list activity notification design
-- align browser visual language with the Android 2.1 design after Android settles
+Next: extract authentication, list state and presentation from oversized App.tsx without changing behaviour; preserve reconciliation safeguards. Then integrate /invite?id=... with ordinary authentication and pending invitations; implement recipient actions, owner invitation management, resend/cancel, member removal and blocked-sender management. Remove obsolete InviteHandoff and InviteAuthCallback at replacement. Use existing Node test runner with automatic discovery. Remaining browser work and verification status: docs/FEATURES.md.
 
 2.1 ANDROID / MAINTENANCE ROADMAP
 ---------------------------------
@@ -434,12 +400,16 @@ Release optimisation / Google Play maintenance:
 PUBLIC WEBSITE / LEGAL / PLAY STORE
 -----------------------------------
 Public product page:
+    https://golistgo.net
+Legacy product page:
     https://jobsheet.com.au/jslist/
 Legacy landing redirect:
     https://jobsheet.com.au/jsimplelist/
 Browser app:
+    https://app.golistgo.net
+Legacy browser app:
     https://jslist.jobsheet.com.au
-Privacy policy:
+Legacy privacy policy:
     https://jobsheet.com.au/jsimplelist-privacy.html
 Terms:
     https://jobsheet.com.au/jsimplelist-terms.html
@@ -505,4 +475,11 @@ Existing MIT releases retain their granted MIT rights if future versions use dif
 
 NEXT TASK
 ---------
-Verify hosted repository integrations and plan the public-domain migration. Do not push, deploy or submit to Play without explicit approval. Preserve legacy endpoints and application data until tested replacements are available.
+Begin browser modularisation, preserving existing behaviour and account isolation. Implement universal invitation workflow next, then remaining feature-register items and Android alignment.
+
+Integration: two controlled accounts in Edge and Firefox, existing/new recipients, matching/wrong-account links, actual Resend delivery, recipient actions, owner cancellation/removal, realtime access changes, hosted runtime/CORS and Firebase delivery. Coordinate backend/browser cutover; verify compatibility with Android and legacy installations before retirement. No push, deployment or Play submission without explicit approval.
+
+Infrastructure outstanding: permanent infrastructure documentation and deployment utilities; marketing links/branding; GoListGo privacy, terms, support and deletion pages; Supabase auth URLs; Android App Links and assetlinks; administrative display names; credential recovery vault update; DigitalOcean retirement; new Play listing.
+Resend: golistgo.net verified; notifications@golistgo.net sender; dedicated credential external under D:\Credentials\GoListGo; SMTP OTP tested; DMARC monitoring configured; Hotmail initially classified OTP as junk.
+
+Working-tree preservation: invitation-handoff/index.ts modified; migrate_golistgo_invitation_email.py, supabase/config.toml and drag_before_rework.patch untracked at handover. Do not indiscriminately stage, clean, revert or deploy these files. Deno installed via WinGet; current CMD may need refreshed PATH.

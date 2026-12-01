@@ -8,7 +8,7 @@ REPOSITORY AND SHELL
 - Join dependent CMD commands with &&.
 - Always use git --no-pager.
 - LF-to-CRLF warnings are not failures when diff checks are clean.
-- VS Code is the normal editor.
+- Use Notepad for new files and complete file replacements; use VS Code for targeted source edits and find-and-replace operations.
 - Do not assume a same-named file is the intended source file; use absolute paths when opening or inspecting source.
 
 SOURCE-EDITING WORKFLOW
@@ -75,7 +75,7 @@ DATABASE / SUPABASE
 - Inspect existing migrations/RLS/RPC contracts before adding new database machinery.
 - Prefer existing controlled RPCs and RLS authority boundaries over duplicating logic in clients.
 - Ordinary client possession of a UUID, URL, token or invitation identifier must not directly write/grant shared-list membership.
-- GREEN onboarding deliberately uses one high-entropy, short-lived emailed handoff as an invitation capability: passive load/inspect grants nothing, while explicit Join may redeem the handoff server-side to bootstrap the invited Supabase identity. Forwarding that handoff therefore forwards the invitation capability. Final membership still occurs only through the controlled GoListGo acceptance RPC.
+- Invitations grant permission to join a list, never permission to authenticate an account. Use ordinary verified-email authentication and authoritative recipient RPCs. Retire legacy handoff authentication at coordinated cutover.
 - Authentication establishes identity; GoListGo database rules establish product authority.
 - Apply hosted migrations deliberately and record whether they have actually been applied.
 - Deploy Edge Functions deliberately and verify the deployed function separately.
@@ -108,7 +108,7 @@ PRODUCT / UX
 - Use Email address rather than ambiguous Email.
 - User-facing informational phrases generally omit trailing full stops.
 - Important onboarding/sharing flows should minimise unnecessary typing, repeated authentication and unexplained transitions.
-- Invitation redesign direction (not yet implemented): email every recipient regardless of existing account or Android registration; push may supplement email, and pending invitations must be actionable in both clients. Review and remove unnecessary recipient classification and reminder machinery. Use an existing matching authenticated session where appropriate, otherwise authenticate securely. Do not extend invitation-token account bootstrap to existing accounts without a deliberate security review.
+- Email every invitation recipient regardless of account or Android registration. Push may supplement email. Pending invitations must be actionable in both clients. Use an existing matching authenticated session or ordinary authentication; offer account switching without exposing private invitation information. Do not bootstrap authentication from an invitation.
 - A technically functioning workflow is not considered complete if the recipient experience remains confusing or unnecessarily frictious.
 - Security and low-friction UX should be designed together rather than traded casually against each other.
 - Android sharing push notifications use FCM/Android system notifications. Do not add duplicate automatic in-app sharing-update notifications. Pending invitations are actionable application state and are separate from notification delivery. Invitation emails are the intended consistent delivery channel.
@@ -116,7 +116,8 @@ PRODUCT / UX
 PROJECT DOCUMENT MODEL
 ----------------------
 - GoListGo_RULES.txt is the authoritative durable working/session protocol for GoListGo.
-- GoListGo_CONTEXT.txt is the concise current project architecture/state/continuation reference.
+- GoListGo_CONTEXT.txt is the current project architecture/state/continuation reference.
+- docs/FEATURES.md is the authoritative cross-platform feature register; distinguish implementation, automated coverage, practical verification and intentional platform differences.
 - Subsystem-specific design documents may be created when a subsystem is sufficiently important or complex that putting the detail in CONTEXT would make CONTEXT unwieldy.
 - Keep implemented invitation/onboarding authority, deployed state and continuation information in GoListGo_CONTEXT.txt unless the subsystem again grows enough to justify a separate authoritative design document.
 - Do not duplicate detailed subsystem design across multiple project documents.
@@ -144,20 +145,14 @@ SESSION HANDLING
   6. Update any authoritative subsystem document affected by the work.
   7. Remove or rewrite stale TODO/current-state statements rather than appending contradictory history.
   8. Commit a cohesive checkpoint when the source/document state is ready.
-  9. Push the checkpoint unless there is a deliberate reason to keep it local.
+  9. Push the checkpoint only with explicit user approval; deployment also requires explicit approval.
   10. Record the exact immediate next task clearly enough that a new session can continue without reconstructing the previous conversation.
 - When the next task is a significant new architectural phase, prefer closing and starting a new session with the authoritative project documents supplied.
 
 INVITATION-SUBSYSTEM SESSION RULE
 ---------------------------------
-- The first-class invitation/onboarding workflow is user-experience-critical and spans Android, Supabase Auth, PostgreSQL/RLS, Edge Functions, email templates, web handoff and Android App Links.
-- Do not widen implementation across several of those boundaries without first documenting the intended end-to-end state.
-- Work through the invitation subsystem in deliberate boundaries:
-  1. architecture and URL/auth-state design;
-  2. website handoff;
-  3. Android verified App Link handling;
-  4. Supabase authentication completion;
-  5. pending-invitation acceptance/import;
-  6. fallback/error states;
-  7. end-to-end real-device/browser testing and UX polish.
-- Close or checkpoint between major boundaries when doing so reduces ambiguity or conversational dependence.
+- Maintain one ordinary authentication workflow and one authoritative invitation lifecycle.
+- Work browser-first against the shared database and Edge Function contracts, then align native Android.
+- Validate recipient identity, sending limits, expiry, cancellation, blocking, delivery state and membership separately from authentication.
+- Review the complete flow across browser, database, Auth, Edge Functions, email, Android and App Links before coordinated cutover.
+- Do not deploy incompatible backend changes in isolation.
