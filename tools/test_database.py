@@ -418,6 +418,86 @@ def test_concurrent_invitation_sending():
     print('PASS: concurrent invitation sending', flush=True)
 
 
+def test_concurrent_personal_order():
+    """Only one competing rearrangement may apply to the original order."""
+    import json
+    from threading import Barrier
+    from concurrent.futures import ThreadPoolExecutor
+
+    owner = str(uuid.uuid4())
+    lists = [str(uuid.uuid4()) for _ in range(3)]
+
+    sql(DB, query=(
+        "INSERT INTO auth.users(id,email,email_confirmed_at) "
+        f"VALUES ('{owner}','{owner}@example.invalid',now())"
+    ))
+
+    claims = json.dumps({'sub': owner})
+    identity = (
+        "SET ROLE authenticated; "
+        f"SET request.jwt.claims = '{claims}'; "
+    )
+
+    for index, list_id in enumerate(lists):
+        sql(DB, query=identity + (
+            "SELECT jsimplelist.create_online_list_atomic("
+            f"'{list_id}','Ordering race','TODO',{index * 10},"
+            f"now(),now(),'[]'::jsonb,'{uuid.uuid4()}');"
+        ))
+
+    def array_sql(ids):
+        return "ARRAY[" + ",".join(f"'{i}'" for i in ids) + "]::uuid[]"
+
+    desired_orders = [
+        [lists[2], lists[0], lists[1]],
+        [lists[1], lists[2], lists[0]],
+    ]
+
+    barrier = Barrier(2)
+
+    def request(desired):
+        barrier.wait(timeout=10)
+
+        result = sql(DB, query=identity + (
+            "SELECT jsimplelist.reorder_my_online_lists("
+            f"{array_sql(lists)},{array_sql(desired)});"
+        ), capture=True)
+
+        return json.loads(result.strip())
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(request, desired_orders[0])
+        second = pool.submit(request, desired_orders[1])
+
+        results = [
+            first.result(timeout=30),
+            second.result(timeout=30),
+        ]
+
+    statuses = sorted(result.get('status') for result in results)
+
+    if statuses != ['applied', 'conflict']:
+        raise RuntimeError(
+            f'Unexpected concurrent reorder results: {results}'
+        )
+
+    winner = next(
+        index for index, result in enumerate(results)
+        if result['status'] == 'applied'
+    )
+
+    saved = json.loads(sql(
+        DB,
+        query=identity + "SELECT jsimplelist.get_my_online_lists();",
+        capture=True,
+    ).strip())
+
+    if [entry['id'] for entry in saved] != desired_orders[winner]:
+        raise RuntimeError('Concurrent reorder corrupted saved ordering')
+
+    print('PASS: concurrent personal list ordering', flush=True)
+
+
 def main():
     # Never run against the ordinary development server or an arbitrary PG target.
     path = sql('postgres', query='SHOW data_directory', capture=True).strip()
@@ -442,6 +522,7 @@ def main():
         test_concurrent_conversion()
         test_concurrent_revocation()
         test_concurrent_invitation_sending()
+        test_concurrent_personal_order()
         print('PASS: database migrations and regression tests')
     finally:
         sql('postgres', query=f'DROP DATABASE {DB}')

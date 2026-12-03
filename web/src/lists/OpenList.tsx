@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import type { OnlineList, OnlineItemSnapshot, OnlineListSnapshot, ListSyncSnapshot } from './types'
 import { listKindLabel } from './listKindLabel'
 import { ActionMenu } from '../components/ActionMenu'
+import { DragHandle } from '../components/DragHandle'
 
 type OpenListProps = {
   selectedSnapshot: ListSyncSnapshot & { list: OnlineListSnapshot }
@@ -17,6 +18,7 @@ type OpenListProps = {
   startEditingListName: () => void
   closeOnlineList: () => void
   onSharing?: () => void
+  onDeleteList?: () => Promise<void>
   onLeave?: () => Promise<void>
   addOnlineItem: () => Promise<void>
   newItemQuantity: string
@@ -25,6 +27,7 @@ type OpenListProps = {
   setNewItemDescription: (value: string) => void
   snapshotLoading: boolean
   uncheckAllItems: () => Promise<void>
+  reorderOnlineItems: (movedId: string, targetId: string) => Promise<void>
   deleteAllOnlineItems: () => Promise<void>
   isMutationBusy: () => boolean
   editingItemId: string | null
@@ -55,6 +58,7 @@ export function OpenList({
   startEditingListName,
   closeOnlineList,
   onSharing,
+  onDeleteList,
   onLeave,
   addOnlineItem,
   newItemQuantity,
@@ -63,6 +67,7 @@ export function OpenList({
   setNewItemDescription,
   snapshotLoading,
   uncheckAllItems,
+  reorderOnlineItems,
   deleteAllOnlineItems,
   isMutationBusy,
   editingItemId,
@@ -103,7 +108,8 @@ export function OpenList({
           return left.position - right.position
         }
 
-        return left.created_at.localeCompare(right.created_at)
+        return left.created_at.localeCompare(right.created_at) ||
+          left.id.localeCompare(right.id)
       })
 
   const hasCompletedItems =
@@ -210,6 +216,11 @@ export function OpenList({
                   destructive: true,
                   onSelect: () => void deleteAllOnlineItems(),
                 },
+                ...(onDeleteList ? [{
+                  label: 'Delete list',
+                  destructive: true,
+                  onSelect: () => void onDeleteList(),
+                }] : []),
                 ...(onLeave ? [{
                   label: 'Leave list',
                   destructive: true,
@@ -274,6 +285,7 @@ export function OpenList({
 
         {activeItems.length > 0 && (
           <div className="item-heading-row">
+            <span className="drag-heading-spacer" aria-hidden="true" />
             <button
               type="button"
               className={`item-check item-check-button ${
@@ -310,6 +322,8 @@ export function OpenList({
             {activeItems.map((item) => (
               <div
                 key={item.id}
+                data-reorder-id={item.id}
+                data-reorder-group={`${selectedSnapshot.list.id}:${item.completed}`}
                 className={`item-row ${
                   item.completed ? 'completed' : ''
                 }`}
@@ -323,6 +337,14 @@ export function OpenList({
                   }
                 }}
               >
+                <DragHandle
+                  id={item.id}
+                  label={item.description}
+                  group={`${selectedSnapshot.list.id}:${item.completed}`}
+                  disabled={mutationBusy || snapshotLoading || editingItemId !== null || editingListName}
+                  onMove={(movedId, targetId) => void reorderOnlineItems(movedId, targetId)}
+                />
+
                 <button
                   type="button"
                   className={`item-check item-check-button ${

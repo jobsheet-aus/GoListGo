@@ -260,6 +260,11 @@
   font-weight: 600;
 }
 
+.drag-heading-spacer {
+  width: 24px;
+  flex: 0 0 24px;
+}
+
 .item-heading-quantity {
   width: 36px;
   flex: 0 0 36px;
@@ -563,6 +568,65 @@
 .workspace-empty { padding: 10px 0; color: var(--workspace-muted); }
 .workspace-empty h1 { font-size: 26px; font-weight: 650; color: #20303d; margin: 0 0 12px; }
 .workspace-shell :focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 3px; }
+
+.workspace-shell .sidebar-reorder-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 4px;
+}
+
+.workspace-shell .sidebar-reorder-row .online-list-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.workspace-shell .drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  min-width: 24px;
+  height: 36px;
+  min-height: 36px;
+  flex: 0 0 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.workspace-shell .drag-handle:hover:not(:disabled) {
+  color: var(--workspace-accent);
+  background: #e1eff5;
+}
+
+.workspace-shell .drag-handle.dragging {
+  cursor: grabbing;
+  color: var(--workspace-accent);
+  background: #e1eff5;
+}
+
+.workspace-shell .drag-handle:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.workspace-shell .reorder-target {
+  background: #e1eff5;
+}
+
+.workspace-shell .reorder-target-before {
+  box-shadow: inset 0 2px 0 var(--workspace-accent);
+}
+
+.workspace-shell .reorder-target-after {
+  box-shadow: inset 0 -2px 0 var(--workspace-accent);
+}
 
 .action-menu {
   position: relative;

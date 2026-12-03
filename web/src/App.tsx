@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { AuthPanel } from './auth/AuthPanel'
 import * as mutations from './lists/mutations'
 import { createMutationGate, normaliseQuantity } from './lists/mutationSupport'
+import { moveEntry, sameOrder } from './lists/ordering'
 import { useOnlineLists } from './lists/useOnlineLists'
 import type { OnlineItemSnapshot } from './lists/types'
 import { OpenList } from './lists/OpenList'
@@ -169,6 +170,133 @@ function App() {
     })
   }
 
+  async function reorderPersonalLists(
+    movedId: string,
+    targetId: string,
+  ) {
+    if (!session || listsLoading || listCreating ||
+        mutationGate.current.isBusy()) return
+
+    const accountId = session.user.id
+    const generation = getAccountGeneration()
+    const desired = moveEntry(onlineLists, movedId, targetId)
+
+    if (sameOrder(onlineLists, desired)) return
+
+    let conflicted = false
+
+    await runMutation('Could not reorder lists', async () => {
+      if (!isCurrentAccount(accountId, generation)) {
+        return { error: new Error('Account changed') }
+      }
+
+      const result = await mutations.reorderLists(
+        onlineLists.map(list => list.id),
+        desired.map(list => list.id),
+      )
+
+      if (result.error) return result
+
+      if (result.data?.status === 'conflict') {
+        conflicted = true
+        return { error: null }
+      }
+
+      if (result.data?.status !== 'applied') {
+        return { error: new Error('Unconfirmed list reorder') }
+      }
+
+      return { error: null }
+    }, async isCurrent => {
+      await loadOnlineLists(accountId)
+
+      if (isCurrent() && conflicted) {
+        setMessage('List order changed elsewhere. Please try again')
+      }
+    })
+  }
+
+  async function reorderOnlineItems(
+    movedId: string,
+    targetId: string,
+  ) {
+    const list = selectedSnapshot?.list
+    if (!session || !list || mutationGate.current.isBusy()) return
+
+    const accountId = session.user.id
+    const generation = getAccountGeneration()
+
+    const current = (selectedSnapshot.items ?? [])
+      .filter(item => item.deleted_at === null)
+      .sort((left, right) =>
+        Number(left.completed) - Number(right.completed) ||
+        left.position - right.position ||
+        left.created_at.localeCompare(right.created_at) ||
+        left.id.localeCompare(right.id),
+      )
+
+    const desired = moveEntry(current, movedId, targetId)
+
+    if (sameOrder(current, desired)) return
+
+    let conflicted = false
+
+    await runMutation('Could not reorder items', async () => {
+      const state = await mutations.getListOrderState(list.id)
+
+      if (state.error) return state
+
+      if (!isCurrentAccount(accountId, generation)) {
+        return { error: new Error('Account changed') }
+      }
+
+      const canonical = state.data
+
+      if (
+        !canonical ||
+        !Array.isArray(canonical.items) ||
+        !Number.isSafeInteger(canonical.revision)
+      ) {
+        return { error: new Error('Invalid ordering response') }
+      }
+
+      if (!sameOrder(current, canonical.items)) {
+        conflicted = true
+        return { error: null }
+      }
+
+      const result = await mutations.applyItemOrder(
+        list.id,
+        crypto.randomUUID(),
+        canonical.revision,
+        desired.map(item => item.id),
+        movedId,
+      )
+
+      if (result.error) return result
+
+      if (result.data?.status === 'conflict') {
+        conflicted = true
+        return { error: null }
+      }
+
+      if (
+        result.data?.status !== 'applied' &&
+        result.data?.status !== 'already_applied'
+      ) {
+        return { error: new Error('Unconfirmed reorder') }
+      }
+
+      return { error: null }
+    }, async isCurrent => {
+      await openOnlineList(list.id, true)
+
+      if (isCurrent() && conflicted) {
+        setMessage('List order changed elsewhere. Please try again')
+      }
+    })
+  }
+
   async function uncheckAllItems() {
     const list = selectedSnapshot?.list
     const items = (selectedSnapshot?.items ?? []).filter(item => item.deleted_at === null && item.completed)
@@ -254,6 +382,22 @@ function App() {
     })
   }
 
+  async function deleteOnlineList() {
+    const list = selectedSnapshot?.list
+    if (!session || !list || mutationGate.current.isBusy()) return
+
+    if (!onlineLists.some(entry => entry.id === list.id && entry.role === 'owner')) return
+
+    if (!window.confirm(`Delete "${list.name}" and all its items? This will also remove access for anyone sharing this list.`)) return
+
+    const account = session.user.id
+
+    await runMutation('Could not delete list', () => mutations.deleteList(list.id), async () => {
+      closeOnlineList()
+      await reconcileAccount(account)
+    })
+  }
+
   async function leaveOnlineList() {
     const list = selectedSnapshot?.list
     if (!session || !list || mutationGate.current.isBusy()) return
@@ -320,6 +464,7 @@ function App() {
       <OpenList
         selectedSnapshot={{ ...selectedSnapshot, list: selectedSnapshot.list }}
         onlineLists={onlineLists}
+
         editingListName={editingListName}
         editListName={editListName}
         mutationBusy={mutationBusy}
@@ -330,6 +475,7 @@ function App() {
         startEditingListName={startEditingListName}
         closeOnlineList={closeOnlineList}
         onSharing={isOwner ? () => setSharingOpen(true) : undefined}
+        onDeleteList={isOwner ? deleteOnlineList : undefined}
         onLeave={onlineLists.some(entry => entry.id === list.id && entry.role === 'member')
           ? leaveOnlineList : undefined}
         addOnlineItem={addOnlineItem}
@@ -339,6 +485,7 @@ function App() {
         setNewItemDescription={setNewItemDescription}
         snapshotLoading={snapshotLoading}
         uncheckAllItems={uncheckAllItems}
+        reorderOnlineItems={reorderOnlineItems}
         deleteAllOnlineItems={deleteAllOnlineItems}
         isMutationBusy={() => mutationGate.current.isBusy()}
         editingItemId={editingItemId}
@@ -421,6 +568,7 @@ function App() {
         newListKind={newListKind}
         setNewListKind={setNewListKind}
         onlineLists={onlineLists}
+        reorderPersonalLists={reorderPersonalLists}
         snapshotLoading={snapshotLoading || mutationBusy}
         openOnlineList={async id => {
           setBlockedSendersOpen(false)

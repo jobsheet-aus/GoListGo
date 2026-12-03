@@ -61,6 +61,46 @@ export function addItem(listId: string, description: string, quantity: number | 
   })
 }
 
+export function getListOrderState(id: string) {
+  return supabase.rpc('get_list_order_state', {
+    target_list_id: id,
+  })
+}
+
+export function applyItemOrder(
+  listId: string,
+  operationId: string,
+  expectedRevision: number,
+  orderedItemIds: string[],
+  movedItemId: string,
+) {
+  return supabase.rpc('apply_online_reorder', {
+    target_list_id: listId,
+    target_operation_id: operationId,
+    target_expected_revision: expectedRevision,
+    target_order: orderedItemIds,
+    target_moved_item_id: movedItemId,
+    target_origin_client_id: browserClientInstanceId,
+  })
+}
+
+export function reorderLists(
+  expectedOrder: string[],
+  desiredOrder: string[],
+) {
+  return supabase.rpc('reorder_my_online_lists', {
+    expected_order: expectedOrder,
+    desired_order: desiredOrder,
+  })
+}
+
+export function deleteList(id: string) {
+  return supabase.rpc('delete_online_list', {
+    target_list_id: id,
+    target_origin_client_id: browserClientInstanceId,
+  })
+}
+
 export function leaveList(id: string) {
   return supabase.rpc('leave_online_list', {
     target_list_id: id,

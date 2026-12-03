@@ -1,6 +1,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { OnlineList } from './types'
 import { listKindLabel } from './listKindLabel'
+import { DragHandle } from '../components/DragHandle'
 
 type MyListsProps = {
   selectedListId?: string
@@ -18,6 +19,7 @@ type MyListsProps = {
   newListKind: string
   setNewListKind: (value: string) => void
   onlineLists: OnlineList[]
+  reorderPersonalLists: (movedId: string, targetId: string) => Promise<void>
   snapshotLoading: boolean
   openOnlineList: (id: string, refreshOnly?: boolean) => Promise<void>
 
@@ -42,6 +44,7 @@ export function MyLists({
   newListKind,
   setNewListKind,
   onlineLists,
+  reorderPersonalLists,
   snapshotLoading,
   openOnlineList,
 
@@ -141,8 +144,20 @@ export function MyLists({
           ) : (
             <div className="online-list-rows">
               {onlineLists.map((list) => (
-                <button
+                <div
                   key={list.id}
+                  className="sidebar-reorder-row"
+                  data-reorder-id={list.id}
+                  data-reorder-group="personal-lists"
+                >
+                  <DragHandle
+                    id={list.id}
+                    label={list.name}
+                    group="personal-lists"
+                    disabled={listsLoading || listCreating || snapshotLoading || onlineLists.length < 2}
+                    onMove={(movedId, targetId) => void reorderPersonalLists(movedId, targetId)}
+                  />
+                <button
                   type="button"
                   className={`online-list-row${list.id === selectedListId ? ' selected' : ''}`}
                   aria-current={list.id === selectedListId ? 'true' : undefined}
@@ -168,12 +183,11 @@ export function MyLists({
                     </span>
                   )}
                 </button>
+                </div>
               ))}
             </div>
           )}
         </div>
-
-
 
         {(authMessage || message) && (
           <p className="message">{authMessage || message}</p>
