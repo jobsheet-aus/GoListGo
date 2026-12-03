@@ -136,7 +136,14 @@ def test_concurrent_revocation():
 
     args = ['psql', '-X', '-w', '-h', HOST, '-p', PORT, '-U', 'postgres',
             '-d', DB, '-v', 'ON_ERROR_STOP=1', '-Atq']
-    for cancellation_first in (True, False):
+    for operation, revocation_first in (
+        ('cancel', True),
+        ('cancel', False),
+        ('block', True),
+        ('block', False),
+        ('send', True),
+        ('send', False),
+    ):
         owner, member, list_id, client = (str(uuid.uuid4()) for _ in range(4))
         def identity(user):
             claims = json.dumps({'sub': user, 'email': user+'@example.invalid'})
@@ -147,9 +154,48 @@ def test_concurrent_revocation():
         uuid.UUID(invitation)
         cancel = f"SELECT jsimplelist.cancel_list_invitation('{list_id}','{invitation}');"
         accept = f"SELECT jsimplelist.accept_list_invitation('{invitation}');"
-        first_user, second_user = (owner, member) if cancellation_first else (member, owner)
-        first_sql, second_sql = (cancel, accept) if cancellation_first else (accept, cancel)
-        expected_error = 'Invitation not found or no longer active' if cancellation_first else 'Invitation no longer pending'
+        revoke = (
+            cancel if operation == 'cancel'
+            else f"SELECT jsimplelist.block_invitation_sender('{invitation}');"
+        )
+        revoking_user = owner if operation == 'cancel' else member
+
+        first_user, second_user = (
+            (revoking_user, member) if revocation_first
+            else (member, revoking_user)
+        )
+        first_sql, second_sql = (
+            (revoke, accept) if revocation_first
+            else (accept, revoke)
+        )
+        expected_error = (
+            'Invitation not found or no longer active'
+            if revocation_first
+            else 'Invitation no longer pending'
+            if operation == 'cancel'
+            else None
+        )
+        if operation == 'send':
+            other_list = str(uuid.uuid4())
+
+            sql(DB, query=identity(owner)+f"SELECT jsimplelist.create_online_list_atomic('{other_list}','Second list','TODO',1,now(),now(),'[]'::jsonb,'{client}');")
+
+            send = (
+                "SET LOCAL ROLE service_role; "
+                "SELECT jsimplelist.prepare_list_invitation("
+                f"'{owner}','{other_list}','{member}@example.invalid');"
+            )
+
+            first_user, second_user = (
+                (member, owner) if revocation_first else (owner, member)
+            )
+            first_sql, second_sql = (
+                (revoke, send) if revocation_first else (send, revoke)
+            )
+            expected_error = (
+                'Invitation cannot be sent' if revocation_first else None
+            )
+
         tag = 'revocation_' + uuid.uuid4().hex
         first = subprocess.Popen(args, env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
         try:
@@ -177,12 +223,79 @@ def test_concurrent_revocation():
                     first.wait(timeout=10)
                     if first.returncode: raise RuntimeError('First invitation operation failed to commit')
                     result = second.result(timeout=20)
-                    if result.returncode == 0 or expected_error not in result.stderr:
-                        raise RuntimeError(f'Unexpected competing operation result: {result.stderr}')
+                    if expected_error is None:
+                        if result.returncode != 0:
+                            raise RuntimeError(
+                                f'Competing operation failed: {result.stderr}'
+                            )
+                    elif result.returncode == 0 or expected_error not in result.stderr:
+                        raise RuntimeError(
+                            f'Unexpected competing operation result: {result.stderr}'
+                        )
                     state = sql(DB, query=f"SELECT (accepted_at IS NOT NULL)::int, (cancelled_at IS NOT NULL)::int, (EXISTS(SELECT 1 FROM jsimplelist.list_members WHERE list_id='{list_id}' AND user_id='{member}' AND removed_at IS NULL))::int FROM jsimplelist.list_invitations WHERE id='{invitation}'", capture=True).strip()
-                    expected = '0|1|0' if cancellation_first else '1|0|1'
-                    if state != expected: raise RuntimeError(f'Inconsistent invitation race outcome: {state}')
-                    print('PASS: concurrent invitation '+('cancellation first' if cancellation_first else 'acceptance first'), flush=True)
+                    expected = (
+                        '0|1|0' if revocation_first or operation == 'send'
+                        else '1|0|1'
+                    )
+                    if state != expected:
+                        raise RuntimeError(
+                            f'Inconsistent invitation race outcome: {state}'
+                        )
+
+                    blocked = sql(
+                        DB,
+                        query=(
+                            "SELECT EXISTS (SELECT 1 FROM "
+                            "jsimplelist_private.invitation_blocks "
+                            f"WHERE recipient_id='{member}' "
+                            f"AND sender_id='{owner}')"
+                        ),
+                        capture=True,
+                    ).strip()
+
+                    if blocked != ('t' if operation in ('block', 'send') else 'f'):
+                        raise RuntimeError(
+                            'Inconsistent sender blocking outcome'
+                        )
+
+                    if operation == 'send':
+                        sending_state = sql(
+                            DB,
+                            query=(
+                                "SELECT count(*), count(*) FILTER "
+                                "(WHERE cancelled_at IS NULL), "
+                                "(SELECT count(*) FROM "
+                                "jsimplelist_private.invitation_send_attempts "
+                                f"WHERE sender_id='{owner}') "
+                                "FROM jsimplelist.list_invitations "
+                                f"WHERE list_id='{other_list}' "
+                                f"AND invited_by='{owner}'"
+                            ),
+                            capture=True,
+                        ).strip()
+
+                        expected_sending = (
+                            '0|0|0' if revocation_first else '1|0|1'
+                        )
+
+                        if sending_state != expected_sending:
+                            raise RuntimeError(
+                                f'Inconsistent sending and blocking outcome: {sending_state}'
+                            )
+
+                        ordering = (
+                            'blocking first' if revocation_first
+                            else 'sending first'
+                        )
+                    else:
+                        ordering = (
+                            f'{operation} first' if revocation_first
+                            else 'acceptance first'
+                        )
+                    print(
+                        f'PASS: concurrent invitation {operation}: {ordering}',
+                        flush=True,
+                    )
                 finally:
                     if first.poll() is None:
                         first.kill()
