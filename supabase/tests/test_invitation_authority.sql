@@ -519,7 +519,7 @@ begin
     exception
         when raise_exception then
             if sqlerrm <>
-                'Invitation does not belong to authenticated user' then
+                'Invitation not found or no longer active' then
                 raise;
             end if;
     end;
@@ -533,7 +533,7 @@ begin
     exception
         when raise_exception then
             if sqlerrm <>
-                'Invitation does not belong to authenticated user' then
+                'Invitation not found or no longer active' then
                 raise;
             end if;
     end;
