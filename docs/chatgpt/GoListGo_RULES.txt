@@ -80,7 +80,9 @@ DATABASE / SUPABASE
 - Apply hosted migrations deliberately and record whether they have actually been applied.
 - Deploy Edge Functions deliberately and verify the deployed function separately.
 - Do not invent security-sensitive mechanisms when Supabase already provides an appropriate authenticated primitive.
-- Canonical database changes use timestamped files in `supabase/migrations` and are applied with the Supabase CLI migration workflow; invoke the project Supabase CLI through `npx supabase ...` rather than assuming a globally installed `supabase` executable. Avoid routine ad-hoc SQL Editor changes when a migration is appropriate.
+- Canonical database changes use timestamped files in `supabase/migrations` and are applied through the repository-root `supabase.cmd` wrapper. The wrapper loads external credentials automatically and invokes the project-installed CLI directly, bypassing the unreliable npm Windows shim. Avoid routine ad-hoc SQL Editor changes when a migration is appropriate.
+- Validate database migrations and SQL regression tests using `python tools\test_database.py`, which creates a disposable database on the dedicated local PostgreSQL test cluster.
+- Inspect hosted migration status and perform a dry run before production migration deployment. Coordinate database changes with dependent Edge Function and client releases.
 
 DESIGN PHILOSOPHY
 -----------------
