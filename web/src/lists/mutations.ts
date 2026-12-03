@@ -40,6 +40,71 @@ export async function updateItems(items: OnlineItemSnapshot[], changes: Partial<
   return result
 }
 
+export type BulkCompletionItem = {
+  id: string
+  updated_at: string
+}
+
+export async function setItemsCompleted(
+  items: OnlineItemSnapshot[],
+  completed: boolean,
+) {
+  const ids = [...new Set(
+    items.filter(item => item.completed !== completed).map(item => item.id),
+  )]
+
+  if (!ids.length) {
+    return { error: null, data: [] as BulkCompletionItem[] }
+  }
+
+  return supabase.from('items')
+    .update({
+      completed,
+      updated_at: new Date().toISOString(),
+      origin_client_id: browserClientInstanceId,
+    })
+    .in('id', ids)
+    .eq('completed', !completed)
+    .is('deleted_at', null)
+    .select('id,updated_at')
+}
+
+export async function undoBulkCompletion(
+  items: BulkCompletionItem[],
+  completed: boolean,
+) {
+  if (!items.length) {
+    return { error: null, restored: [] as string[] }
+  }
+
+  const updatedAt = items[0].updated_at
+
+  if (items.some(item => item.updated_at !== updatedAt)) {
+    return {
+      error: new Error('Inconsistent undo timestamps'),
+      restored: [] as string[],
+    }
+  }
+
+  const result = await supabase.from('items')
+    .update({
+      completed: !completed,
+      updated_at: new Date().toISOString(),
+      origin_client_id: browserClientInstanceId,
+    })
+    .in('id', items.map(item => item.id))
+    .eq('updated_at', updatedAt)
+    .eq('origin_client_id', browserClientInstanceId)
+    .eq('completed', completed)
+    .is('deleted_at', null)
+    .select('id')
+
+  return {
+    error: result.error,
+    restored: result.data?.map(item => item.id as string) ?? [],
+  }
+}
+
 export function deleteItem(id: string) {
   return supabase.rpc('delete_online_item', {
     target_item_id: id, target_origin_client_id: browserClientInstanceId,

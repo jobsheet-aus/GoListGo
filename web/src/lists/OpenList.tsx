@@ -26,7 +26,10 @@ type OpenListProps = {
   newItemDescription: string
   setNewItemDescription: (value: string) => void
   snapshotLoading: boolean
-  uncheckAllItems: () => Promise<void>
+  setAllItemsCompleted: (completed: boolean) => Promise<void>
+  completionUndoMessage: string | null
+  undoBulkCompletion: () => Promise<void>
+  dismissCompletionUndo: () => void
   reorderOnlineItems: (movedId: string, targetId: string) => Promise<void>
   deleteAllOnlineItems: () => Promise<void>
   isMutationBusy: () => boolean
@@ -66,7 +69,10 @@ export function OpenList({
   newItemDescription,
   setNewItemDescription,
   snapshotLoading,
-  uncheckAllItems,
+  setAllItemsCompleted,
+  completionUndoMessage,
+  undoBulkCompletion,
+  dismissCompletionUndo,
   reorderOnlineItems,
   deleteAllOnlineItems,
   isMutationBusy,
@@ -112,10 +118,19 @@ export function OpenList({
           left.id.localeCompare(right.id)
       })
 
+  const itemCount = activeItems.length
+
   const hasCompletedItems =
     activeItems.some((item) => item.completed)
 
-  const itemCount = activeItems.length
+  const allCompleted =
+    itemCount > 0 && activeItems.every((item) => item.completed)
+
+  const partiallyCompleted =
+    hasCompletedItems && !allCompleted
+
+  const masterCheckboxAction =
+    allCompleted ? 'Uncheck all items' : 'Check all items'
 
   const currentListRole =
     onlineLists.find(
@@ -206,12 +221,17 @@ export function OpenList({
                   onSelect: () => void openOnlineList(selectedSnapshot.list.id, true),
                 },
                 {
-                  label: 'Uncheck all',
-                  disabled: !hasCompletedItems,
-                  onSelect: () => void uncheckAllItems(),
+                  label: 'Check all',
+                  disabled: itemCount === 0 || allCompleted,
+                  onSelect: () => void setAllItemsCompleted(true),
                 },
                 {
-                  label: 'Delete all items',
+                  label: 'Uncheck all',
+                  disabled: !hasCompletedItems,
+                  onSelect: () => void setAllItemsCompleted(false),
+                },
+                {
+                  label: 'Clear list',
                   disabled: itemCount === 0,
                   destructive: true,
                   onSelect: () => void deleteAllOnlineItems(),
@@ -288,16 +308,19 @@ export function OpenList({
             <span className="drag-heading-spacer" aria-hidden="true" />
             <button
               type="button"
+              role="checkbox"
+              aria-checked={partiallyCompleted ? 'mixed' : allCompleted}
               className={`item-check item-check-button ${
                 hasCompletedItems ? 'checked' : ''
               }`}
-              aria-label="Uncheck all completed items"
-              disabled={mutationBusy || !hasCompletedItems || snapshotLoading}
+              aria-label="All items"
+              title={masterCheckboxAction}
+              disabled={mutationBusy || itemCount === 0 || snapshotLoading}
               onClick={() => {
-                void uncheckAllItems()
+                void setAllItemsCompleted(!allCompleted)
               }}
             >
-              {hasCompletedItems ? '✓' : ''}
+              {allCompleted ? '✓' : partiallyCompleted ? '−' : ''}
             </button>
 
             {selectedSnapshot.list.kind === 'SHOPPING' && (
@@ -309,6 +332,31 @@ export function OpenList({
             <span className="item-heading-description">
               Item
             </span>
+
+            {completionUndoMessage && (
+              <div className="undo-notice">
+                <span role="status">{completionUndoMessage}</span>
+                <button
+                  type="button"
+                  className="undo-action"
+                  disabled={mutationBusy || snapshotLoading}
+                  onClick={() => void undoBulkCompletion()}
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  className="undo-dismiss"
+                  aria-label="Dismiss undo"
+                  title="Dismiss"
+                  onClick={dismissCompletionUndo}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                    <path d="m6 6 12 12M18 6 6 18" />
+                  </svg>
+                </button>
+              </div>
+            )}
 
           </div>
         )}

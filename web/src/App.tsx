@@ -41,8 +41,15 @@ function App() {
   const [newListName, setNewListName] = useState('')
   const [newListKind, setNewListKind] = useState('TODO')
   const [listCreating, setListCreating] = useState(false)
+  const [completionUndo, setCompletionUndo] = useState<{
+    listId: string
+    completed: boolean
+    items: mutations.BulkCompletionItem[]
+  } | null>(null)
+
   const cancelListRenameRef = useRef(false)
   const resetListEditing = useCallback(() => {
+    setCompletionUndo(null)
     setSharingOpen(false)
     mutationGate.current.invalidate()
     setMutationBusy(false)
@@ -91,6 +98,7 @@ function App() {
     if (!ticket) return
     const isCurrent = () => gate.isCurrent(ticket) && isCurrentAccount(account, generation)
     setMutationBusy(true)
+    setCompletionUndo(null)
     setMessage('')
     let saved = false
     try {
@@ -297,12 +305,69 @@ function App() {
     })
   }
 
-  async function uncheckAllItems() {
+  async function setAllItemsCompleted(completed: boolean) {
     const list = selectedSnapshot?.list
-    const items = (selectedSnapshot?.items ?? []).filter(item => item.deleted_at === null && item.completed)
+    const items = (selectedSnapshot?.items ?? []).filter(
+      item => item.deleted_at === null && item.completed !== completed,
+    )
+
     if (!list || !items.length) return
-    await runMutation('Could not uncheck items', () => mutations.updateItems(items, { completed: false }), async () => {
+
+    let changed: mutations.BulkCompletionItem[] = []
+
+    await runMutation(
+      completed ? 'Could not check items' : 'Could not uncheck items',
+      async () => {
+        const result = await mutations.setItemsCompleted(items, completed)
+
+        if (!result.error) {
+          changed = result.data ?? []
+        }
+
+        return { error: result.error }
+      },
+      async isCurrent => {
+        if (isCurrent() && changed.length) {
+          setCompletionUndo({
+            listId: list.id,
+            completed,
+            items: changed,
+          })
+        }
+
+        await openOnlineList(list.id, true)
+      },
+    )
+  }
+
+  async function undoBulkCompletion() {
+    const undo = completionUndo
+    const list = selectedSnapshot?.list
+
+    if (!undo || !list || undo.listId !== list.id) return
+
+    let restored = 0
+
+    await runMutation('Could not undo completion change', async () => {
+      const result = await mutations.undoBulkCompletion(
+        undo.items,
+        undo.completed,
+      )
+
+      restored = result.restored.length
+      return { error: result.error }
+    }, async isCurrent => {
       await openOnlineList(list.id, true)
+
+      if (!isCurrent()) return
+
+      if (restored === undo.items.length) {
+        setMessage('Completion change undone')
+      } else if (restored === 0) {
+        setMessage('Items have changed since the original operation')
+      } else {
+        setMessage(`${restored} of ${undo.items.length} items restored; changed items left untouched`)
+      }
     })
   }
 
@@ -484,7 +549,14 @@ function App() {
         newItemDescription={newItemDescription}
         setNewItemDescription={setNewItemDescription}
         snapshotLoading={snapshotLoading}
-        uncheckAllItems={uncheckAllItems}
+        setAllItemsCompleted={setAllItemsCompleted}
+        completionUndoMessage={
+          completionUndo?.listId === selectedSnapshot.list.id
+            ? `${completionUndo.items.length} ${completionUndo.items.length === 1 ? 'item' : 'items'} ${completionUndo.completed ? 'checked' : 'unchecked'}`
+            : null
+        }
+        undoBulkCompletion={undoBulkCompletion}
+        dismissCompletionUndo={() => setCompletionUndo(null)}
         reorderOnlineItems={reorderOnlineItems}
         deleteAllOnlineItems={deleteAllOnlineItems}
         isMutationBusy={() => mutationGate.current.isBusy()}

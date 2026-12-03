@@ -628,6 +628,57 @@
   box-shadow: inset 0 -2px 0 var(--workspace-accent);
 }
 
+.workspace-shell .undo-notice {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 4px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 4px 0 8px;
+  border: 1px solid #dce4ea;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.undo-notice > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-shell .undo-action,
+.workspace-shell .undo-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: 28px;
+  min-height: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--workspace-accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.workspace-shell .undo-dismiss {
+  color: #64748b;
+}
+
+.workspace-shell .undo-action:hover:not(:disabled),
+.workspace-shell .undo-dismiss:hover:not(:disabled) {
+  background: #e1eff5;
+}
+
 .action-menu {
   position: relative;
   display: inline-flex;
