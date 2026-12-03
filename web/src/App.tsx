@@ -177,8 +177,19 @@ function App() {
     })
   }
 
+  const originalEditedItem = useRef<{
+    id: string
+    description: string
+    quantity: string
+  } | null>(null)
+
   function startEditingItem(item: OnlineItemSnapshot, focus: 'description' | 'quantity') {
     if (mutationGate.current.isBusy()) return
+    originalEditedItem.current = {
+      id: item.id,
+      description: item.description,
+      quantity: item.quantity === null ? '1' : String(item.quantity),
+    }
     setEditingItemId(item.id)
     setEditingFocus(focus)
     setEditDescription(item.description)
@@ -187,6 +198,7 @@ function App() {
   }
 
   function cancelEditingItem() {
+    originalEditedItem.current = null
     setEditingItemId(null)
     setEditDescription('')
     setEditQuantity('1')
@@ -195,8 +207,29 @@ function App() {
   async function saveEditedItem(item: OnlineItemSnapshot) {
     const description = editDescription.trim()
     if (!description) return
-    const quantity = selectedSnapshot?.list?.kind === 'SHOPPING' ? normaliseQuantity(editQuantity) : item.quantity
-    await runMutation('Could not save item', () => mutations.updateItems([item], { description, quantity }), async () => {
+    const original = originalEditedItem.current
+    if (!original || original.id !== item.id) return
+
+    const changes: Partial<Pick<OnlineItemSnapshot, 'description' | 'quantity'>> = {}
+
+    if (description !== original.description.trim()) {
+      changes.description = description
+    }
+
+    if (selectedSnapshot?.list?.kind === 'SHOPPING') {
+      const quantity = normaliseQuantity(editQuantity)
+
+      if (quantity !== normaliseQuantity(original.quantity)) {
+        changes.quantity = quantity
+      }
+    }
+
+    if (Object.keys(changes).length === 0) {
+      cancelEditingItem()
+      return
+    }
+
+    await runMutation('Could not save item', () => mutations.updateItems([item], changes), async () => {
       cancelEditingItem()
       await openOnlineList(item.list_id, true)
     })

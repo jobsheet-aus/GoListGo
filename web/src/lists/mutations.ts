@@ -15,14 +15,29 @@ export function renameList(id: string, name: string) {
   })
 }
 
-// Retain the existing upsert contract until database write semantics are reviewed.
-export function updateItems(items: OnlineItemSnapshot[], changes: Partial<Pick<OnlineItemSnapshot, 'description' | 'quantity' | 'completed'>>) {
-  const updatedAt = new Date().toISOString()
-  return supabase.from('items').upsert(items.map(item => ({
-    id: item.id, list_id: item.list_id, description: item.description, quantity: item.quantity,
-    completed: item.completed, position: item.position, created_at: item.created_at,
-    deleted_at: item.deleted_at, ...changes, updated_at: updatedAt, origin_client_id: browserClientInstanceId,
-  })))
+export async function updateItems(items: OnlineItemSnapshot[], changes: Partial<Pick<OnlineItemSnapshot, 'description' | 'quantity' | 'completed'>>) {
+  const ids = [...new Set(items.map(item => item.id))]
+
+  if (!ids.length || !Object.keys(changes).length) {
+    return { error: null }
+  }
+
+  const result = await supabase.from('items')
+    .update({
+      ...changes,
+      updated_at: new Date().toISOString(),
+      origin_client_id: browserClientInstanceId,
+    }, { count: 'exact' })
+    .in('id', ids)
+    .is('deleted_at', null)
+
+  if (result.error) return result
+
+  if (result.count !== ids.length) {
+    return { ...result, error: new Error('Could not confirm all item updates') }
+  }
+
+  return result
 }
 
 export function deleteItem(id: string) {
