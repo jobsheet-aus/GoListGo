@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { OnlineList, OnlineItemSnapshot, OnlineListSnapshot, ListSyncSnapshot } from './types'
-import { OnlineListName, OnlineListStatus } from './OnlineListName'
 import { listKindLabel } from './listKindLabel'
+import { ActionMenu } from '../components/ActionMenu'
 
 type OpenListProps = {
   selectedSnapshot: ListSyncSnapshot & { list: OnlineListSnapshot }
@@ -120,11 +120,9 @@ export function OpenList({
     currentListRole === 'owner'
 
   return (
-    <main className="app-shell">
-      <section className="auth-panel list-panel">
+    <section className="auth-panel list-panel workspace-list">
         <div className="list-header">
           <div>
-            <p className="app-brand">GoListGo</p>
             <h1>
               {editingListName ? (
                 <span className="list-name-with-status">
@@ -161,7 +159,6 @@ export function OpenList({
                     }}
                   />
 
-                  <OnlineListStatus />
                 </span>
               ) : canRenameList ? (
                 <button
@@ -171,14 +168,10 @@ export function OpenList({
                   aria-label={`Rename ${selectedSnapshot.list.name}`}
                   onClick={startEditingListName}
                 >
-                  <OnlineListName
-                    name={selectedSnapshot.list.name}
-                  />
+                  {selectedSnapshot.list.name}
                 </button>
               ) : (
-                <OnlineListName
-                  name={selectedSnapshot.list.name}
-                />
+                selectedSnapshot.list.name
               )}
             </h1>
             <p className="secondary">
@@ -189,9 +182,42 @@ export function OpenList({
           </div>
 
           <div className="sharing-navigation">
-            {onSharing && <button type="button" className="secondary-button compact-button"
-              disabled={mutationBusy || editingListName || editingItemId !== null} onClick={onSharing}>Sharing</button>}
-            <button type="button" className="secondary-button compact-button" onClick={closeOnlineList}>Lists</button>
+            <ActionMenu
+              key={selectedSnapshot.list.id}
+              label="List actions"
+              disabled={mutationBusy || snapshotLoading || editingListName || editingItemId !== null}
+              actions={[
+                ...(onSharing ? [{
+                  label: 'Sharing',
+                  onSelect: onSharing,
+                }] : []),
+                ...(canRenameList ? [{
+                  label: 'Rename list',
+                  onSelect: startEditingListName,
+                }] : []),
+                {
+                  label: 'Refresh',
+                  onSelect: () => void openOnlineList(selectedSnapshot.list.id, true),
+                },
+                {
+                  label: 'Uncheck all',
+                  disabled: !hasCompletedItems,
+                  onSelect: () => void uncheckAllItems(),
+                },
+                {
+                  label: 'Delete all items',
+                  disabled: itemCount === 0,
+                  destructive: true,
+                  onSelect: () => void deleteAllOnlineItems(),
+                },
+                ...(onLeave ? [{
+                  label: 'Leave list',
+                  destructive: true,
+                  onSelect: () => void onLeave(),
+                }] : []),
+              ]}
+            />
+            <button type="button" className="secondary-button compact-button workspace-back" onClick={closeOnlineList}>My lists</button>
           </div>
         </div>
 
@@ -226,7 +252,7 @@ export function OpenList({
             ref={newItemInputRef}
             disabled={mutationBusy}
             aria-label="Item"
-            placeholder="Item"
+            placeholder="New item"
             autoComplete="off"
             value={newItemDescription}
             onChange={(event) => {
@@ -272,16 +298,6 @@ export function OpenList({
               Item
             </span>
 
-            <button
-              type="button"
-              className="secondary-button compact-button item-delete-all-button"
-              disabled={mutationBusy || snapshotLoading}
-              onClick={() => {
-                void deleteAllOnlineItems()
-              }}
-            >
-              Delete all
-            </button>
           </div>
         )}
 
@@ -427,16 +443,21 @@ export function OpenList({
                       {item.description}
                     </button>
 
-                    <button
-                      type="button"
-                      className="secondary-button compact-button item-delete-button"
+                    <ActionMenu
+                      label={`Actions for ${item.description}`}
                       disabled={mutationBusy}
-                      onClick={() => {
-                        void deleteOnlineItem(item)
-                      }}
-                    >
-                      Delete
-                    </button>
+                      actions={[
+                        {
+                          label: 'Edit',
+                          onSelect: () => startEditingItem(item, 'description'),
+                        },
+                        {
+                          label: 'Delete',
+                          destructive: true,
+                          onSelect: () => void deleteOnlineItem(item),
+                        },
+                      ]}
+                    />
                   </>
                 )}
               </div>
@@ -444,32 +465,9 @@ export function OpenList({
           </div>
         )}
 
-        <button
-          type="button"
-          className="secondary-button compact-button"
-          disabled={snapshotLoading}
-          onClick={() => {
-            void openOnlineList(selectedSnapshot.list!.id)
-          }}
-        >
-          {snapshotLoading ? 'Refreshing' : 'Refresh'}
-        </button>
-
-        {onLeave && (
-          <button
-            type="button"
-            className="secondary-button compact-button"
-            disabled={mutationBusy || snapshotLoading || editingListName || editingItemId !== null}
-            onClick={() => void onLeave()}
-          >
-            Leave list
-          </button>
-        )}
-
         {message && (
           <p className="message">{message}</p>
         )}
-      </section>
-    </main>
+    </section>
   )
 }

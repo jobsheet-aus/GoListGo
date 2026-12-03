@@ -1,19 +1,17 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
-import type { Session } from '@supabase/supabase-js'
 import type { OnlineList } from './types'
-import { OnlineListName } from './OnlineListName'
 import { listKindLabel } from './listKindLabel'
 
 type MyListsProps = {
-  session: Session
+  selectedListId?: string
   invitations: ReactNode
-  onBlockedSenders: () => void
+
   listsLoading: boolean
   listCreating: boolean
   setCreatingList: Dispatch<SetStateAction<boolean>>
   setMessage: (value: string) => void
   creatingList: boolean
-  loadOnlineLists: (id: string) => Promise<void>
+
   createOnlineList: () => Promise<void>
   newListName: string
   setNewListName: (value: string) => void
@@ -22,22 +20,22 @@ type MyListsProps = {
   onlineLists: OnlineList[]
   snapshotLoading: boolean
   openOnlineList: (id: string, refreshOnly?: boolean) => Promise<void>
-  busy: boolean
-  signOut: () => Promise<void>
+
   authMessage: string
   message: string
 }
 
 export function MyLists({
-  session,
+
+  selectedListId,
   invitations,
-  onBlockedSenders,
+
   listsLoading,
   listCreating,
   setCreatingList,
   setMessage,
   creatingList,
-  loadOnlineLists,
+
   createOnlineList,
   newListName,
   setNewListName,
@@ -46,48 +44,43 @@ export function MyLists({
   onlineLists,
   snapshotLoading,
   openOnlineList,
-  busy,
-  signOut,
+
   authMessage,
   message,
 }: MyListsProps) {
   return (
-    <main className="app-shell">
-      <section className="auth-panel list-panel">
-        <h1>GoListGo</h1>
-        <p className="secondary signed-in">
-          Signed in as {session.user.email}
-        </p>
+    <div className="sidebar-panel auth-panel">
 
         {invitations}
 
         <div className="online-lists">
           <div className="online-lists-heading">
-            <h2>Lists</h2>
+            <h2>My lists</h2>
 
             <div className="online-lists-actions">
               <button
                 type="button"
-                className="secondary-button compact-button"
+                className="secondary-button compact-button new-list-button"
+                aria-label={creatingList ? 'Cancel new list' : 'New list'}
+                title={creatingList ? 'Cancel new list' : 'New list'}
+                aria-expanded={creatingList}
                 disabled={listsLoading || listCreating}
                 onClick={() => {
                   setCreatingList((current) => !current)
                   setMessage('')
                 }}
               >
-                {creatingList ? 'Cancel' : 'New list'}
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d={creatingList ? 'M6 6l12 12M18 6L6 18' : 'M12 5v14M5 12h14'}
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
               </button>
 
-              <button
-                type="button"
-                className="secondary-button compact-button"
-                disabled={listsLoading || listCreating}
-                onClick={() => {
-                  void loadOnlineLists(session.user.id)
-                }}
-              >
-                {listsLoading ? 'Refreshing' : 'Refresh'}
-              </button>
+
             </div>
           </div>
 
@@ -122,7 +115,7 @@ export function MyLists({
               >
                 <option value="TODO">To-do</option>
                 <option value="SHOPPING">Shopping</option>
-                <option value="DISCUSSION">Discussion points</option>
+                <option value="DISCUSSION">Discussion</option>
               </select>
 
               <button
@@ -151,54 +144,40 @@ export function MyLists({
                 <button
                   key={list.id}
                   type="button"
-                  className="online-list-row"
+                  className={`online-list-row${list.id === selectedListId ? ' selected' : ''}`}
+                  aria-current={list.id === selectedListId ? 'true' : undefined}
                   disabled={snapshotLoading}
                   onClick={() => void openOnlineList(list.id)}
                 >
                   <div>
                     <strong>
-                      <OnlineListName name={list.name} />
+                      {list.name}
                     </strong>
-                    <span>
+                    <span className="list-row-kind">
                       {listKindLabel(list.kind)}
                     </span>
                   </div>
 
-                  <span className="list-role">
-                    {list.role === 'owner'
-                      ? 'Owner'
-                      : 'Shared'}
-                  </span>
+                  {list.role !== 'owner' && (
+                    <span className="list-role" title="Shared with you" aria-label="Shared with you">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                        <circle cx="9" cy="7" r="4" />
+                        <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+                      </svg>
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        <div className="sharing-navigation">
-          <button
-            type="button"
-            className="secondary-button compact-button"
-            disabled={busy || listCreating || snapshotLoading}
-            onClick={onBlockedSenders}
-          >
-            Blocked senders
-          </button>
 
-          <button
-            type="button"
-            className="secondary-button compact-button"
-            disabled={busy}
-            onClick={() => void signOut()}
-          >
-            Sign out
-          </button>
-        </div>
 
         {(authMessage || message) && (
           <p className="message">{authMessage || message}</p>
         )}
-      </section>
-    </main>
+    </div>
   )
 }

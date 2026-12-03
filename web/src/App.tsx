@@ -11,6 +11,7 @@ import { useInvitations } from './sharing/useInvitations'
 import { readInvitationLink } from './sharing/invitationLink'
 import { OwnerSharing } from './sharing/OwnerSharing'
 import { BlockedSenders } from './sharing/BlockedSenders'
+import { ActionMenu } from './components/ActionMenu'
 import './App.css'
 
 function App() {
@@ -283,12 +284,14 @@ function App() {
     })
   }
 
-  if (!authReady) {
-    return <AuthPanel {...auth} />
+  if (!authReady || !session) {
+    return <AuthPanel {...auth} invitationSignIn={invitationLink !== null} />
   }
 
-  if (session && blockedSendersOpen) {
-    return (
+  let workspace = null
+
+  if (blockedSendersOpen) {
+    workspace = (
       <BlockedSenders
         key={`${session.user.id}:${accountEpoch}`}
         accountId={session.user.id}
@@ -298,13 +301,11 @@ function App() {
         onDone={() => setBlockedSendersOpen(false)}
       />
     )
-  }
-
-  if (session && selectedSnapshot?.list) {
+  } else if (selectedSnapshot?.list) {
     const list = selectedSnapshot.list
     const isOwner = onlineLists.some(entry => entry.id === list.id && entry.role === 'owner')
     if (sharingOpen && isOwner) {
-      return <OwnerSharing
+      workspace = <OwnerSharing
         key={`${session.user.id}:${list.id}`}
         accountId={session.user.id}
         listId={list.id}
@@ -314,8 +315,8 @@ function App() {
         accountRevision={accountRevision}
         onDone={() => setSharingOpen(false)}
       />
-    }
-    return (
+    } else {
+      workspace = (
       <OpenList
         selectedSnapshot={{ ...selectedSnapshot, list: selectedSnapshot.list }}
         onlineLists={onlineLists}
@@ -354,14 +355,53 @@ function App() {
         openOnlineList={openOnlineList}
         message={message}
       />
-    )
+      )
+    }
   }
 
-  if (session) {
-    return (
+  function showMyLists() {
+    setBlockedSendersOpen(false)
+    setSharingOpen(false)
+    closeOnlineList()
+  }
+
+  return (
+    <div className="workspace-shell">
+      <header className="workspace-header">
+        <button type="button" className="workspace-brand" onClick={showMyLists}>
+          <svg viewBox="0 0 28 28" width="28" height="28" fill="none" aria-hidden="true">
+            <path d="m3 6 2 2 4-4M3 14l2 2 4-4M3 22l2 2 4-4M13 6h12M13 14h12M13 22h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span>GoListGo</span>
+        </button>
+        <div className="workspace-account-controls">
+          <span className="workspace-account" title={session.user.email}>{session.user.email}</span>
+          <ActionMenu
+            key={`${session.user.id}:${accountEpoch}`}
+            label="Account"
+            icon="account"
+            disabled={busy || mutationBusy || listCreating || snapshotLoading}
+            actions={[
+              {
+                label: 'Blocked senders',
+                onSelect: () => setBlockedSendersOpen(true),
+              },
+              {
+                label: 'Refresh lists',
+                onSelect: () => void reconcileAccount(session.user.id),
+              },
+              {
+                label: 'Sign out',
+                onSelect: () => void signOut(),
+              },
+            ]}
+          />
+        </div>
+      </header>
+      <div className={`workspace-body${workspace ? ' workspace-has-selection' : ''}`}>
+        <aside className="workspace-sidebar" aria-label="My lists">
       <MyLists
-        session={session}
-        onBlockedSenders={() => setBlockedSendersOpen(true)}
+        selectedListId={blockedSendersOpen ? undefined : selectedSnapshot?.list?.id}
         invitations={(
           <PendingInvitations
             key={session.user.id}
@@ -375,24 +415,34 @@ function App() {
         setCreatingList={setCreatingList}
         setMessage={setMessage}
         creatingList={creatingList}
-        loadOnlineLists={reconcileAccount}
         createOnlineList={createOnlineList}
         newListName={newListName}
         setNewListName={setNewListName}
         newListKind={newListKind}
         setNewListKind={setNewListKind}
         onlineLists={onlineLists}
-        snapshotLoading={snapshotLoading}
-        openOnlineList={openOnlineList}
-        busy={busy}
-        signOut={signOut}
-        authMessage={authMessage}
-        message={message}
-      />
-    )
-  }
+        snapshotLoading={snapshotLoading || mutationBusy}
+        openOnlineList={async id => {
+          setBlockedSendersOpen(false)
+          setSharingOpen(false)
+          await openOnlineList(id)
+        }}
 
-  return <AuthPanel {...auth} invitationSignIn={invitationLink !== null} />
+        authMessage={authMessage}
+        message={workspace ? '' : message}
+      />
+        </aside>
+        <div className="workspace-content" role="region" aria-label="Working area">
+          {workspace ?? (
+            <div className="workspace-empty">
+              <h1>My lists</h1>
+              <p>{listsLoading ? 'Loading lists' : onlineLists.length ? 'Select a list to get started' : 'Create a list to get started'}</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export default App
