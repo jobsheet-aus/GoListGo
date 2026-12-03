@@ -410,6 +410,40 @@ private val MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
+private val MIGRATION_8_9 = object : Migration(8, 9) {
+    override suspend fun migrate(
+        connection: androidx.sqlite.SQLiteConnection
+    ) {
+        connection.execSQL(
+            """
+            CREATE TABLE pending_item_operations (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                accountId TEXT NOT NULL,
+                listId TEXT NOT NULL,
+                itemId TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                updatedAt INTEGER NOT NULL,
+                description TEXT,
+                quantityChanged INTEGER NOT NULL,
+                quantity INTEGER,
+                completed INTEGER,
+                position INTEGER,
+                createdAt INTEGER,
+                FOREIGN KEY (listId) REFERENCES lists(id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        connection.execSQL(
+            "CREATE INDEX index_pending_item_operations_listId " +
+                "ON pending_item_operations(listId)"
+        )
+        connection.execSQL(
+            "CREATE INDEX index_pending_item_operations_accountId_listId_sequence " +
+                "ON pending_item_operations(accountId, listId, sequence)"
+        )
+    }
+}
+
 @Composable
 private fun GoListGoApp(
     authRefreshSignal: Int,
@@ -453,7 +487,8 @@ private fun GoListGoApp(
                 MIGRATION_4_5,
                 MIGRATION_5_6,
                 MIGRATION_6_7,
-                MIGRATION_7_8
+                MIGRATION_7_8,
+                MIGRATION_8_9
             )
             .build()
     }

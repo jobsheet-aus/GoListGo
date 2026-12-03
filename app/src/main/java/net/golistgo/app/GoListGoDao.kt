@@ -88,9 +88,20 @@ interface GoListGoDao {
         WHERE accountId = :accountId
         """
     )
-    suspend fun deleteListAccountsForAccount(
-        accountId: String
-    )
+    suspend fun deleteAccountAssociations(accountId: String)
+
+    @Query("DELETE FROM pending_reorders WHERE accountId = :accountId")
+    suspend fun discardAccountReorders(accountId: String)
+
+    @Query("DELETE FROM pending_item_operations WHERE accountId = :accountId")
+    suspend fun discardAccountItemOperations(accountId: String)
+
+    @Transaction
+    suspend fun deleteListAccountsForAccount(accountId: String) {
+        deleteAccountAssociations(accountId)
+        discardAccountReorders(accountId)
+        discardAccountItemOperations(accountId)
+    }
 
     @Query("DELETE FROM list_accounts WHERE accountId = :accountId AND listId = :listId")
     suspend fun deleteListAccount(accountId: String, listId: String)
@@ -98,10 +109,14 @@ interface GoListGoDao {
     @Query("DELETE FROM pending_reorders WHERE accountId = :accountId AND listId = :listId")
     suspend fun discardListReorders(accountId: String, listId: String)
 
+    @Query("DELETE FROM pending_item_operations WHERE accountId = :accountId AND listId = :listId")
+    suspend fun discardListItemOperations(accountId: String, listId: String)
+
     @Transaction
     suspend fun withdrawListAccess(accountId: String, listId: String) {
         deleteListAccount(accountId, listId)
         discardListReorders(accountId, listId)
+        discardListItemOperations(accountId, listId)
     }
 
     @Transaction
@@ -112,8 +127,7 @@ interface GoListGoDao {
     ) {
         val accessibleIds = discovered.map { it.id }.toSet()
         for (listId in previouslyAssociatedIds - accessibleIds) {
-            deleteListAccount(accountId, listId)
-            discardListReorders(accountId, listId)
+            withdrawListAccess(accountId, listId)
         }
         for (remote in discovered) {
             val local = loadList(remote.id)
@@ -181,6 +195,71 @@ interface GoListGoDao {
 
     @Update
     suspend fun updateItems(items: List<ItemEntity>)
+
+    @Query("SELECT * FROM items WHERE id = :itemId AND listId = :listId LIMIT 1")
+    suspend fun loadItem(listId: String, itemId: String): ItemEntity?
+
+    @Insert
+    suspend fun insertPendingItemOperation(operation: PendingItemOperationEntity)
+
+    @Query("SELECT * FROM pending_item_operations WHERE accountId = :accountId ORDER BY sequence")
+    suspend fun loadPendingItemOperations(accountId: String): List<PendingItemOperationEntity>
+
+    @Query("SELECT * FROM pending_item_operations WHERE accountId = :accountId AND listId = :listId ORDER BY sequence")
+    suspend fun loadListItemOperations(accountId: String, listId: String): List<PendingItemOperationEntity>
+
+    @Query("DELETE FROM pending_item_operations WHERE sequence = :sequence AND accountId = :accountId")
+    suspend fun acknowledgeItemOperation(accountId: String, sequence: Long)
+
+    /** The local item and its pending operation commit together or not at all. */
+    @Transaction
+    suspend fun saveOnlineItemAddition(accountId: String, item: ItemEntity) {
+        check(loadListAccountState(item.listId, accountId) != null) { "List access withdrawn" }
+        require(item.deletedAt == null)
+        insertItem(item)
+        insertPendingItemOperation(PendingItemOperationEntity.addition(accountId, item))
+    }
+
+    /** Merge only user intent into the latest persisted row, never a stale UI copy. */
+    @Transaction
+    suspend fun saveOnlineItemChanges(
+        accountId: String,
+        listId: String,
+        itemId: String,
+        changes: ItemChanges,
+        updatedAt: Long
+    ): ItemEntity? {
+        check(loadListAccountState(listId, accountId) != null) { "List access withdrawn" }
+        val current = loadItem(listId, itemId) ?: return null
+        if (current.deletedAt != null) return null
+        if (changes.isEmpty()) return current
+        val updated = changes.applyTo(current, updatedAt, accountId)
+        updateItem(updated)
+        insertPendingItemOperation(
+            PendingItemOperationEntity.modification(accountId, updated, changes)
+        )
+        return updated
+    }
+
+    @Transaction
+    suspend fun saveOnlineItemDeletion(
+        accountId: String,
+        listId: String,
+        itemId: String,
+        updatedAt: Long
+    ): Boolean {
+        check(loadListAccountState(listId, accountId) != null) { "List access withdrawn" }
+        val current = loadItem(listId, itemId) ?: return false
+        if (current.deletedAt != null) return false
+        val deleted = current.copy(
+            deletedAt = updatedAt,
+            updatedAt = updatedAt,
+            updatedByUserId = accountId
+        )
+        updateItem(deleted)
+        insertPendingItemOperation(PendingItemOperationEntity.deletion(accountId, deleted))
+        return true
+    }
 
     @Insert
     suspend fun insertPendingReorder(operation: PendingReorderEntity)
