@@ -1,4 +1,6 @@
 import { listKindLabel } from '../lists/listKindLabel'
+import { ActionMenu } from '../components/ActionMenu'
+import { requiresDisplayName } from '../auth/profileApi'
 import type { useInvitations } from './useInvitations'
 import type { InvitationLink } from './invitationLink'
 import type { InvitationAction, PendingInvitation } from './invitations'
@@ -57,15 +59,36 @@ export function PendingInvitations({
           {invitation.id.toLowerCase() === linkedId && <p className="secondary">Invitation from your link</p>}
           <strong>{invitation.list_name}</strong>
           <p className="secondary">{listKindLabel(invitation.list_kind)}</p>
-          <p>Invited by {invitation.inviter_display_name}</p>
+          <p>
+            Invited by {requiresDisplayName(invitation.inviter_display_name)
+              ? 'a GoListGo user'
+              : invitation.inviter_display_name}
+          </p>
           {invitation.inviter_email && invitation.inviter_email !== invitation.inviter_display_name && (
             <p className="secondary">{invitation.inviter_email}</p>
           )}
-          {invitation.expires_at && <p className="secondary">Expires {new Date(invitation.expires_at).toLocaleString('en-AU')}</p>}
+          {invitation.expires_at && (
+            <p
+              className="secondary"
+              title={new Date(invitation.expires_at).toLocaleString('en-AU')}
+            >
+              Expires {new Date(invitation.expires_at).toLocaleDateString('en-AU')}
+            </p>
+          )}
           <div className="invitation-actions">
             <button type="button" disabled={busy || loading || !loaded} onClick={() => void respond(invitation, 'accept')}>Accept</button>
             <button type="button" className="secondary-button" disabled={busy || loading || !loaded} onClick={() => void respond(invitation, 'decline')}>Decline</button>
-            <button type="button" className="secondary-button" disabled={busy || loading || !loaded} onClick={() => void respond(invitation, 'block')}>Block sender</button>
+            <ActionMenu
+              label="Invitation actions"
+              disabled={busy || loading || !loaded}
+              actions={[
+                {
+                  label: 'Block sender',
+                  destructive: true,
+                  onSelect: () => void respond(invitation, 'block'),
+                },
+              ]}
+            />
           </div>
         </article>
       ))}
