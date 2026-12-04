@@ -183,7 +183,7 @@ begin
               )
           )
         order by o.created_at, o.id
-        limit 20
+        limit 5
         for update of o skip locked
     ),
     claimed as (

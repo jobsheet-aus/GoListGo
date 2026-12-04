@@ -238,7 +238,7 @@ def build_schedule_command(project_ref):
                 'X-Worker-Secret', s.decrypted_secret
             ),
             body := '{{}}'::jsonb,
-            timeout_milliseconds := 5000
+            timeout_milliseconds := 90000
         )
         from vault.decrypted_secrets s
         where s.name = '{SECRET_NAME}'
