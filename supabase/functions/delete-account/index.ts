@@ -1,11 +1,29 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { browserCors } from "../_shared/browserCors.ts";
 
-Deno.serve(async (req: Request) => {
+export async function handleRequest(req: Request): Promise<Response> {
+    const { headers, allowed } = browserCors(req);
+
+    function respond(body: object, status = 200): Response {
+        return Response.json(body, { status, headers });
+    }
+
+    if (!allowed) {
+        return respond({ error: "Origin not allowed" }, 403);
+    }
+
+    if (req.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers });
+    }
+
     if (req.method !== "POST") {
-        return Response.json(
-            { error: "Method not allowed" },
-            { status: 405 }
-        );
+        return respond({ error: "Method not allowed" }, 405);
+    }
+
+    const authorization = req.headers.get("Authorization");
+
+    if (!authorization) {
+        return respond({ error: "Authentication required" }, 401);
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -15,41 +33,22 @@ Deno.serve(async (req: Request) => {
         Deno.env.get("SUPABASE_SECRET_KEYS");
 
     if (!supabaseUrl || !publishableKeysJson || !secretKeysJson) {
-        return Response.json(
-            { error: "Server configuration error" },
-            { status: 500 }
-        );
+        return respond({ error: "Server configuration error" }, 500);
     }
 
-    const authorization = req.headers.get("Authorization");
-
-    if (!authorization) {
-        return Response.json(
-            { error: "Authentication required" },
-            { status: 401 }
-        );
-    }
+    let applicationDataDeleted = false;
 
     try {
-        const publishableKeys = JSON.parse(publishableKeysJson);
-        const secretKeys = JSON.parse(secretKeysJson);
+        const publishableKey =
+            JSON.parse(publishableKeysJson).default;
 
-        const publishableKey = publishableKeys.default;
-        const secretKey = secretKeys.default;
+        const secretKey =
+            JSON.parse(secretKeysJson).default;
 
         if (!publishableKey || !secretKey) {
-            return Response.json(
-                { error: "Server configuration error" },
-                { status: 500 }
-            );
+            return respond({ error: "Server configuration error" }, 500);
         }
 
-        /*
-         * Caller-scoped client.
-         *
-         * The Authorization header is forwarded so auth.uid() and auth.jwt()
-         * inside PostgreSQL resolve to the authenticated caller.
-         */
         const userClient = createClient(
             supabaseUrl,
             publishableKey,
@@ -72,37 +71,9 @@ Deno.serve(async (req: Request) => {
         } = await userClient.auth.getUser();
 
         if (userError || !user) {
-            return Response.json(
-                { error: "Authentication required" },
-                { status: 401 }
-            );
+            return respond({ error: "Authentication required" }, 401);
         }
 
-        /*
-         * First remove all JSimpleList application data belonging to the
-         * authenticated account. The RPC derives identity from auth.uid();
-         * no caller-supplied user ID is accepted.
-         */
-        const { error: cleanupError } = await userClient
-            .schema("jsimplelist")
-            .rpc("delete_online_account_data");
-
-        if (cleanupError) {
-            console.error(
-                "JSimpleList account data cleanup failed",
-                cleanupError
-            );
-
-            return Response.json(
-                { error: "Could not delete online account data" },
-                { status: 500 }
-            );
-        }
-
-        /*
-         * Admin client exists only inside this server-side Edge Function.
-         * The secret key must never be exposed to Android or the browser.
-         */
         const adminClient = createClient(
             supabaseUrl,
             secretKey,
@@ -114,35 +85,59 @@ Deno.serve(async (req: Request) => {
             }
         );
 
+        // The database derives account identity from auth.uid().
+        // No caller-supplied account identifier is accepted.
+        const { error: cleanupError } = await userClient
+            .schema("jsimplelist")
+            .rpc("delete_online_account_data");
+
+        if (cleanupError) {
+            console.error(
+                "GoListGo account data cleanup failed",
+                cleanupError.code
+            );
+
+            return respond({
+                code: "CLEANUP_FAILED",
+                error: "Could not confirm account data deletion",
+            }, 500);
+        }
+
+        applicationDataDeleted = true;
+
         const { error: deleteUserError } =
             await adminClient.auth.admin.deleteUser(user.id);
 
         if (deleteUserError) {
             console.error(
-                "Supabase Auth user deletion failed",
-                deleteUserError
+                "GoListGo authentication account deletion failed",
+                deleteUserError.code
             );
 
-            return Response.json(
-                {
-                    error:
-                        "Online account data was deleted, but account " +
-                        "removal could not be completed",
-                },
-                { status: 500 }
-            );
+            return respond({
+                code: "ACCOUNT_REMOVAL_INCOMPLETE",
+                error: "Online account data was deleted, but account removal could not be completed",
+            }, 500);
         }
 
-        return Response.json(
-            { deleted: true },
-            { status: 200 }
-        );
-    } catch (error) {
-        console.error("Delete account failed", error);
+        return respond({ deleted: true });
+    } catch {
+        console.error("GoListGo account deletion failed");
 
-        return Response.json(
-            { error: "Could not delete online account" },
-            { status: 500 }
-        );
+        if (applicationDataDeleted) {
+            return respond({
+                code: "ACCOUNT_REMOVAL_INCOMPLETE",
+                error: "Online account data was deleted, but account removal could not be confirmed",
+            }, 500);
+        }
+
+        return respond({
+            code: "DELETION_UNCONFIRMED",
+            error: "Could not confirm account deletion",
+        }, 500);
     }
-});
+}
+
+if (import.meta.main) {
+    Deno.serve(handleRequest);
+}

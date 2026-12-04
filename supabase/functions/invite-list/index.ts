@@ -69,10 +69,7 @@ type PreparedInvitation = {
     attempted_at: string;
 };
 
-const ALLOWED_ORIGINS = new Set([
-    "https://app.golistgo.net",
-    "https://jslist.jobsheet.com.au",
-]);
+import { browserCors } from "../_shared/browserCors.ts";
 
 const UUID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -254,25 +251,13 @@ async function sendInvitationEmail(
 }
 
 export async function handleRequest(req: Request): Promise<Response> {
-    const origin = req.headers.get("Origin");
-
-    const headers = new Headers({
-        "Vary": "Origin",
-        "Access-Control-Allow-Methods": "POST, OPTIONS",
-        "Access-Control-Allow-Headers":
-            "authorization, apikey, content-type, x-client-info",
-        "Cache-Control": "no-store",
-    });
-
-    if (origin && ALLOWED_ORIGINS.has(origin)) {
-        headers.set("Access-Control-Allow-Origin", origin);
-    }
+    const { headers, allowed } = browserCors(req);
 
     function respond(body: object, status = 200) {
         return Response.json(body, { status, headers });
     }
 
-    if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    if (!allowed) {
         return respond({ error: "Origin not allowed" }, 403);
     }
 
