@@ -1,8 +1,5 @@
 project_id = "GoListGo"
 
-[functions.invitation-handoff]
-verify_jwt = false
-
 [functions.invite-list]
 verify_jwt = true
 
