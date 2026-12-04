@@ -640,6 +640,22 @@
   box-shadow: inset 0 -2px 0 var(--workspace-accent);
 }
 
+.profile-setup form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.profile-setup h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.profile-setup-email {
+  overflow-wrap: anywhere;
+}
+
 .account-settings-field,
 .account-settings-form {
   display: flex;

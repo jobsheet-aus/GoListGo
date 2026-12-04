@@ -13,6 +13,8 @@ import { readInvitationLink } from './sharing/invitationLink'
 import { OwnerSharing } from './sharing/OwnerSharing'
 import { BlockedSenders } from './sharing/BlockedSenders'
 import { AccountSettings } from './auth/AccountSettings'
+import { ProfileSetup } from './auth/ProfileSetup'
+import { useProfileSetup } from './auth/useProfileSetup'
 import { ActionMenu } from './components/ActionMenu'
 import './App.css'
 
@@ -81,6 +83,13 @@ function App() {
     getAccountGeneration, isCurrentAccount, accountRevision, accountEpoch, reconcileAccount,
   } = useOnlineLists(resetListEditing, resetAccountUi, setMessage)
   const { session, authReady, busy, signOut, deleteAccount, message: authMessage } = auth
+
+  const profileSetup = useProfileSetup(
+    session?.user.id ?? null,
+    accountEpoch,
+    getAccountGeneration,
+    isCurrentAccount,
+  )
   const invitationState = useInvitations({
     accountId: session?.user.id ?? null,
     accountEpoch, accountRevision, getAccountGeneration, isCurrentAccount, loadOnlineLists,
@@ -498,6 +507,54 @@ function App() {
 
   if (!authReady || !session) {
     return <AuthPanel {...auth} invitationSignIn={invitationLink !== null} />
+  }
+
+  if (profileSetup.status === 'loading') {
+    return (
+      <main className="app-shell">
+        <section className="auth-panel">
+          <h1>GoListGo</h1>
+          <p className="secondary">Loading your account</p>
+        </section>
+      </main>
+    )
+  }
+
+  if (profileSetup.status === 'error') {
+    return (
+      <main className="app-shell">
+        <section className="auth-panel">
+          <h1>GoListGo</h1>
+          <p className="message">Could not load your profile</p>
+          <button type="button" onClick={profileSetup.retry}>
+            Retry
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy}
+            onClick={() => void signOut()}
+          >
+            Sign out
+          </button>
+        </section>
+      </main>
+    )
+  }
+
+  if (profileSetup.status === 'required') {
+    return (
+      <ProfileSetup
+        key={`${session.user.id}:${accountEpoch}`}
+        accountId={session.user.id}
+        email={session.user.email ?? ''}
+        getAccountGeneration={getAccountGeneration}
+        isCurrentAccount={isCurrentAccount}
+        onComplete={profileSetup.complete}
+        signOut={signOut}
+        authBusy={busy}
+      />
+    )
   }
 
   let workspace = null

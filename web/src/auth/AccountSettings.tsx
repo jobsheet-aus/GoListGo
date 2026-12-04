@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   DISPLAY_NAME_MAX_LENGTH,
   loadDisplayName,
+  requiresDisplayName,
   saveDisplayName,
 } from './profileApi'
 
@@ -43,7 +44,7 @@ export function AccountSettings({
       lifetime.current === instance &&
       isCurrentAccount(accountId, generation)
 
-    void loadDisplayName(accountId, email).then(name => {
+    void loadDisplayName(accountId).then(name => {
       if (!current()) return
 
       setDisplayName(name)
@@ -77,8 +78,7 @@ export function AccountSettings({
     !busy &&
     !deleting &&
     !confirmDeletion &&
-    trimmedName.length > 0 &&
-    trimmedName.length <= DISPLAY_NAME_MAX_LENGTH &&
+    !requiresDisplayName(trimmedName) &&
     trimmedName !== savedName
 
   async function save() {

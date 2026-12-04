@@ -2,14 +2,16 @@ import { supabase } from '../lib/supabase'
 
 export const DISPLAY_NAME_MAX_LENGTH = 50
 
-export function defaultDisplayName(email: string): string {
-  const localPart = email.split('@')[0].trim() || 'user'
-  return `${localPart.slice(0, DISPLAY_NAME_MAX_LENGTH - 1)}@`
+export function requiresDisplayName(name: string | null): boolean {
+  const trimmed = name?.trim() ?? ''
+
+  return trimmed.length === 0 ||
+    trimmed.length > DISPLAY_NAME_MAX_LENGTH ||
+    trimmed.endsWith('@')
 }
 
 export async function loadDisplayName(
   accountId: string,
-  email: string,
 ): Promise<string> {
   const { data, error } = await supabase
     .from('profiles')
@@ -19,7 +21,7 @@ export async function loadDisplayName(
 
   if (error) throw error
 
-  return data?.display_name ?? defaultDisplayName(email)
+  return data?.display_name ?? ''
 }
 
 export async function saveDisplayName(
@@ -28,7 +30,7 @@ export async function saveDisplayName(
 ): Promise<string> {
   const name = displayName.trim()
 
-  if (!name || name.length > DISPLAY_NAME_MAX_LENGTH) {
+  if (requiresDisplayName(name)) {
     throw new Error('Invalid display name')
   }
 

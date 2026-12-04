@@ -1,7 +1,11 @@
 import { supabase } from '../lib/supabase'
 
 export class SharingOperationError extends Error {}
-export type Member = { user_id: string; email: string | null }
+export type Member = {
+  user_id: string
+  email: string | null
+  display_name: string | null
+}
 export type OutgoingInvitation = {
   id: string
   invited_email: string
@@ -21,7 +25,35 @@ export async function loadSharing(listId: string) {
   if (members.error || invitations.error || !Array.isArray(members.data) || !Array.isArray(invitations.data)) {
     throw new SharingOperationError('Could not load sharing details')
   }
-  return { members: members.data as Member[], invitations: invitations.data as OutgoingInvitation[] }
+  const memberEmails = members.data as {
+    user_id: string
+    email: string | null
+  }[]
+
+  const profiles = new Map<string, string>()
+
+  if (memberEmails.length) {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('user_id,display_name')
+      .in('user_id', memberEmails.map(member => member.user_id))
+
+    if (error) {
+      throw new SharingOperationError('Could not load member profiles')
+    }
+
+    for (const profile of data ?? []) {
+      profiles.set(profile.user_id, profile.display_name)
+    }
+  }
+
+  return {
+    members: memberEmails.map(member => ({
+      ...member,
+      display_name: profiles.get(member.user_id) ?? null,
+    })),
+    invitations: invitations.data as OutgoingInvitation[],
+  }
 }
 
 export async function sendInvitation(listId: string, email: string, resendInvitationId?: string) {

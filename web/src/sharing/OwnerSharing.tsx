@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { createReconciliationGate } from './reconciliationGate'
 import { cancelInvitation, loadSharing, removeMember, sendInvitation, SharingOperationError } from './ownerSharingApi'
 import type { Member, OutgoingInvitation } from './ownerSharingApi'
+import { requiresDisplayName } from '../auth/profileApi'
 import './OwnerSharing.css'
 
 type Props = {
@@ -114,9 +115,11 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
           if (email.trim()) void act(() => sendInvitation(listId, email.trim()), 'Could not confirm invitation outcome', true)
         }}>
           <label htmlFor="sharing-email">Invite someone</label>
-          <input id="sharing-email" type="email" autoComplete="email" placeholder="Email address"
-            maxLength={254} required disabled={disabled} value={email} onChange={event => setEmail(event.target.value)} />
-          <button type="submit" disabled={disabled || !email.trim()}>Invite</button>
+          <div className="sharing-invite-controls">
+            <input id="sharing-email" type="email" autoComplete="email" placeholder="Email address"
+              maxLength={254} required disabled={disabled} value={email} onChange={event => setEmail(event.target.value)} />
+            <button type="submit" disabled={disabled || !email.trim()}>Invite</button>
+          </div>
         </form>
         {message && <p className="message" role="status">{message}</p>}
         {loadError && <p className="message" role="status">{loadError}</p>}
@@ -127,8 +130,18 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
         </div>
         {loaded && orderedMembers.map(member => (
           <div className="sharing-row" key={member.user_id}>
-            <div>{member.user_id === accountId ? <strong>You (owner)</strong> : member.email || 'Member'}
-              {member.user_id === accountId && member.email && <p className="secondary">{member.email}</p>}</div>
+            <div>
+              <strong>
+                {member.user_id === accountId
+                  ? 'You (owner)'
+                  : requiresDisplayName(member.display_name)
+                    ? 'Member'
+                    : member.display_name}
+              </strong>
+              {member.email && (
+                <p className="secondary">{member.email}</p>
+              )}
+            </div>
             {member.user_id !== accountId && <button type="button" className="secondary-button compact-button" disabled={disabled}
               onClick={() => {
                 if (window.confirm(`Remove ${member.email || 'this member'} from this list?`)) {
@@ -137,7 +150,9 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
               }}>Remove</button>}
           </div>
         ))}
-        <h2>Pending invitations</h2>
+        <div className="sharing-section-heading">
+          <h2>Pending invitations</h2>
+        </div>
         {loaded && !invitations.length && <p className="secondary">No pending invitations</p>}
         {loaded && invitations.map(invitation => {
           const expired = Date.parse(invitation.expires_at) <= currentTime
