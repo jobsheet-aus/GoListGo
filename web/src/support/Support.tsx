@@ -78,6 +78,11 @@ export function Support({
   const lifetime = useRef(0)
   const requestSequence = useRef(0)
 
+  const submissionRequest = useRef<{
+    signature: string
+    id: string
+  } | null>(null)
+
   const refresh = useCallback(async (
     requestedStaffView: boolean,
     requestedThreadId: string | null,
@@ -162,7 +167,21 @@ export function Support({
   const selected = threads.find(thread => thread.id === selectedId)
   const disabled = loading || busy || !access
 
+  function getSubmissionId(contents: unknown[]): string {
+    const signature = JSON.stringify([accountId, ...contents])
+
+    if (submissionRequest.current?.signature !== signature) {
+      submissionRequest.current = {
+        signature,
+        id: crypto.randomUUID(),
+      }
+    }
+
+    return submissionRequest.current.id
+  }
+
   function resetComposer() {
+    submissionRequest.current = null
     setCreating(false)
     setSubject('')
     setBody('')
@@ -246,7 +265,7 @@ export function Support({
       if (current()) {
         setNotice(describeError(
           error,
-          'Could not confirm submission. Refresh before trying again',
+          'Could not confirm the operation. You can safely retry the same submission',
         ))
       }
     } finally {
@@ -269,7 +288,15 @@ export function Support({
     ) return
 
     await performWrite(
-      () => createSupportThread(cleanedSubject, cleanedBody),
+      () => createSupportThread(
+        cleanedSubject,
+        cleanedBody,
+        getSubmissionId([
+          'enquiry',
+          cleanedSubject,
+          cleanedBody,
+        ]),
+      ),
       'Enquiry submitted',
     )
   }
@@ -287,7 +314,20 @@ export function Support({
     const threadId = selected.id
 
     await performWrite(async () => {
-      await sendSupportMessage(threadId, cleanedBody, staffView)
+      const requestId = getSubmissionId([
+        'reply',
+        threadId,
+        staffView,
+        cleanedBody,
+      ])
+
+      await sendSupportMessage(
+        threadId,
+        cleanedBody,
+        staffView,
+        requestId,
+      )
+
       return threadId
     }, 'Message sent')
   }

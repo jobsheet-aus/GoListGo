@@ -72,10 +72,12 @@ export async function getSupportMessages(
 export async function createSupportThread(
   subject: string,
   message: string,
+  requestId: string,
 ): Promise<string> {
   const { data, error } = await supabase.rpc('create_support_thread', {
     p_subject: subject,
     p_message: message,
+    p_request_id: requestId,
   })
 
   if (error) throw error
@@ -88,11 +90,13 @@ export async function sendSupportMessage(
   threadId: string,
   message: string,
   asSupport: boolean,
+  requestId: string,
 ): Promise<string> {
   const { data, error } = await supabase.rpc('send_support_message', {
     p_thread_id: threadId,
     p_message: message,
     p_as_support: asSupport,
+    p_request_id: requestId,
   })
 
   if (error) throw error
