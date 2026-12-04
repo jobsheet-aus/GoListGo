@@ -15,6 +15,7 @@ create table jsimplelist_private.support_email_outbox (
         check (attempt_count >= 0),
     claim_token uuid,
     claimed_until timestamptz,
+    delivery_email text,
     sent_at timestamptz,
     cancelled_at timestamptz,
 
@@ -114,7 +115,8 @@ begin
           or o.created_at <= claim_time - interval '24 hours'
       );
 
-    -- Do not deliver to unverified accounts or former administrators.
+    -- Do not deliver to unverified accounts, former administrators
+    -- or addresses that have changed since the first delivery attempt.
     update jsimplelist_private.support_email_outbox o
     set cancelled_at = claim_time,
         claim_token = null,
@@ -134,6 +136,10 @@ begin
               where u.id = o.recipient_id
                 and u.email_confirmed_at is not null
                 and nullif(trim(u.email), '') is not null
+                and (
+                    o.delivery_email is null
+                    or o.delivery_email = lower(trim(u.email))
+                )
           )
           or (
               not m.from_support
@@ -147,7 +153,7 @@ begin
 
     return query
     with candidates as (
-        select o.id
+        select o.id, lower(trim(u.email)) as current_email
         from jsimplelist_private.support_email_outbox o
         join jsimplelist_private.support_messages m
             on m.id = o.message_id
@@ -165,6 +171,10 @@ begin
           and u.email_confirmed_at is not null
           and nullif(trim(u.email), '') is not null
           and (
+              o.delivery_email is null
+              or o.delivery_email = lower(trim(u.email))
+          )
+          and (
               m.from_support
               or exists (
                   select 1
@@ -180,21 +190,23 @@ begin
         update jsimplelist_private.support_email_outbox o
         set claim_token = gen_random_uuid(),
             claimed_until = claim_time + interval '10 minutes',
-            attempt_count = o.attempt_count + 1
+            attempt_count = o.attempt_count + 1,
+            delivery_email = coalesce(
+                o.delivery_email,
+                c.current_email
+            )
         from candidates c
         where o.id = c.id
         returning o.id,
                   o.claim_token,
-                  o.recipient_id,
+                  o.delivery_email,
                   o.message_id
     )
     select c.id,
            c.claim_token,
-           lower(trim(u.email))::text,
+           c.delivery_email,
            m.from_support
     from claimed c
-    join auth.users u
-        on u.id = c.recipient_id
     join jsimplelist_private.support_messages m
         on m.id = c.message_id;
 end;

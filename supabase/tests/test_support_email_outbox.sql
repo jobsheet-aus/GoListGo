@@ -237,7 +237,51 @@ end;
 $$;
 
 
--- Resolve the recipient address at delivery time, not submission time.
+-- Retry an unsuccessful delivery using the original address.
+
+update jsimplelist_private.support_email_outbox o
+set next_attempt_at = clock_timestamp() - interval '1 second'
+from support_email_fixture f
+where o.recipient_id = f.owner_id
+  and o.sent_at is null;
+
+grant select on support_email_fixture to service_role;
+
+set local role service_role;
+
+do $$
+declare
+    f record;
+    job record;
+begin
+    select * into f from support_email_fixture;
+
+    select *
+    into strict job
+    from jsimplelist.claim_support_email_jobs();
+
+    if job.recipient_email is distinct from
+        (f.owner_id::text || '@example.invalid') then
+        raise exception 'Retry did not preserve recipient address';
+    end if;
+
+    if not jsimplelist.finish_support_email_job(
+        job.job_id,
+        job.delivery_token,
+        false
+    ) then
+        raise exception 'Retried delivery outcome rejected';
+    end if;
+
+    raise notice 'PASS: retry preserves original recipient address';
+end;
+$$;
+
+reset role;
+
+
+-- Cancel a previously attempted notification if the verified
+-- recipient address changes.
 
 update auth.users u
 set email = 'updated-' || u.id::text || '@example.invalid'
@@ -253,15 +297,92 @@ where o.recipient_id = f.owner_id
 set local role service_role;
 
 do $$
+begin
+    if exists (
+        select 1
+        from jsimplelist.claim_support_email_jobs()
+    ) then
+        raise exception 'Changed recipient address was retried';
+    end if;
+end;
+$$;
+
+reset role;
+
+do $$
 declare
+    f record;
+begin
+    select * into f from support_email_fixture;
+
+    if not exists (
+        select 1
+        from jsimplelist_private.support_email_outbox o
+        join jsimplelist_private.support_messages m
+            on m.id = o.message_id
+        where m.thread_id = f.thread_id
+          and o.recipient_id = f.owner_id
+          and o.cancelled_at is not null
+          and o.sent_at is null
+          and o.claim_token is null
+          and o.claimed_until is null
+    ) then
+        raise exception 'Changed recipient notification was not cancelled';
+    end if;
+
+    raise notice 'PASS: changed recipient address cancels retry';
+end;
+$$;
+
+
+-- A new notification must resolve the current verified address
+-- when it is claimed for the first time.
+
+set local role authenticated;
+
+do $$
+declare
+    f record;
+begin
+    select * into f from support_email_fixture;
+
+    perform set_config(
+        'request.jwt.claims',
+        jsonb_build_object('sub', f.staff_id)::text,
+        true
+    );
+
+    perform jsimplelist.send_support_message(
+        f.thread_id,
+        'Another support reply',
+        true
+    );
+end;
+$$;
+
+reset role;
+
+update auth.users u
+set email = 'current-' || u.id::text || '@example.invalid'
+from support_email_fixture f
+where u.id = f.owner_id;
+
+set local role service_role;
+
+do $$
+declare
+    f record;
     job record;
 begin
+    select * into f from support_email_fixture;
+
     select *
     into strict job
     from jsimplelist.claim_support_email_jobs();
 
-    if job.recipient_email not like 'updated-%' then
-        raise exception 'Stale recipient email used';
+    if job.recipient_email is distinct from
+        ('current-' || f.owner_id::text || '@example.invalid') then
+        raise exception 'First delivery used an obsolete address';
     end if;
 
     if not jsimplelist.finish_support_email_job(
@@ -269,12 +390,16 @@ begin
         job.delivery_token,
         true
     ) then
-        raise exception 'Retried delivery could not be completed';
+        raise exception 'New notification could not be completed';
     end if;
+
+    raise notice 'PASS: first delivery resolves current verified address';
 end;
 $$;
 
 reset role;
+
+revoke select on support_email_fixture from service_role;
 
 
 -- Revoked administrators must not receive queued notifications.

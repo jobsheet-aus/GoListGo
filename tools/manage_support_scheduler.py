@@ -251,12 +251,7 @@ def build_schedule_command(project_ref):
                     o.claimed_until is null
                     or o.claimed_until <= clock_timestamp()
                 )
-                and (
-                    o.next_attempt_at <= clock_timestamp()
-                    or o.attempt_count >= 5
-                    or o.created_at <=
-                        clock_timestamp() - interval '24 hours'
-                )
+                and o.next_attempt_at <= clock_timestamp()
           );
     """.strip()
 
