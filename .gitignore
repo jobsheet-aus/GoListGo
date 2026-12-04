@@ -49,3 +49,6 @@ __pycache__/
 # Locally generated Android release artefacts and tools
 /dist/android/
 /tools/android/bundletool.jar
+
+# Local database backups
+/backups/
