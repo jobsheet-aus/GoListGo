@@ -882,7 +882,13 @@
   }
   .workspace-body { display: block; min-height: calc(100svh - 54px); }
   .workspace-sidebar { padding: 18px 14px; border-right: 0; background: #fff; }
-  .workspace-sidebar .online-list-row { background: #f8fafb; border-color: var(--workspace-line); }
+  .workspace-sidebar .online-list-row {
+    background: #f8fafb;
+    border-color: var(--workspace-line);
+    min-height: 48px;
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
   .workspace-body:not(.workspace-has-selection) .workspace-content { display: none; }
   .workspace-has-selection .workspace-sidebar { display: none; }
   .workspace-content { padding: 18px 14px; }
@@ -890,6 +896,29 @@
   .workspace-content .list-header { gap: 8px; }
   .workspace-content .list-header h1 { font-size: 22px; }
   .workspace-content .item-row { gap: 6px; flex-wrap: wrap; }
+  .workspace-content .item-heading-row { gap: 6px; }
+
+  .workspace-content .item-entry-form input,
+  .workspace-content .item-entry-form button {
+    height: 40px;
+    min-height: 40px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    box-sizing: border-box;
+    font-size: 14px;
+  }
+
+  .workspace-shell .undo-notice {
+    gap: 2px;
+    padding: 0 2px 0 5px;
+    font-size: 11px;
+  }
+
+  .workspace-shell .undo-action,
+  .workspace-shell .undo-dismiss {
+    padding: 0 4px;
+    font-size: 12px;
+  }
   .workspace-content .item-edit-description { flex-basis: 100px; }
   .workspace-content .item-entry-form { gap: 6px; }
   .workspace-content .item-entry-quantity, .workspace-content .item-edit-quantity { width: 48px; flex-basis: 48px; }
