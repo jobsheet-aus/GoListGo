@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://golistgo.net/sitemap.xml
