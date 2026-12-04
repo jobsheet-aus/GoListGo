@@ -22,6 +22,7 @@ export function useSupportUnread(
   } | null>(null)
 
   const requestSequence = useRef(0)
+  const [refreshCycle, setRefreshCycle] = useState(0)
 
   const refresh = useCallback(async () => {
     if (!accountId) return
@@ -60,6 +61,7 @@ export function useSupportUnread(
 
     const refreshVisible = () => {
       if (document.visibilityState === 'visible') {
+        setRefreshCycle(previous => previous + 1)
         void refresh()
       }
     }
@@ -93,6 +95,7 @@ export function useSupportUnread(
   return {
     counts,
     total: counts.personal + counts.staff,
+    refreshCycle,
     refresh,
   }
 }

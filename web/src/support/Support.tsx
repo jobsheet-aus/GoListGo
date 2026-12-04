@@ -21,6 +21,7 @@ type Props = {
   getAccountGeneration: () => number
   isCurrentAccount: (account: string, generation: number) => boolean
   unreadCounts: SupportUnreadCounts
+  refreshCycle: number
   onUnreadChanged: () => Promise<void>
   onDone: () => void
 }
@@ -63,6 +64,7 @@ export function Support({
   getAccountGeneration,
   isCurrentAccount,
   unreadCounts,
+  refreshCycle,
   onUnreadChanged,
   onDone,
 }: Props) {
@@ -85,6 +87,7 @@ export function Support({
   const pending = useRef(false)
   const lifetime = useRef(0)
   const requestSequence = useRef(0)
+  const lastRefreshCycle = useRef(refreshCycle)
 
   const submissionRequest = useRef<{
     signature: string
@@ -94,6 +97,7 @@ export function Support({
   const refresh = useCallback(async (
     requestedStaffView: boolean,
     requestedThreadId: string | null,
+    quiet = false,
   ) => {
     const generation = getAccountGeneration()
     const instance = lifetime.current
@@ -106,7 +110,7 @@ export function Support({
 
     if (!current()) return false
 
-    setLoading(true)
+    if (!quiet) setLoading(true)
     setLoadError('')
 
     try {
@@ -143,6 +147,23 @@ export function Support({
       setSelectedId(threadId)
       setMessages(correspondence)
 
+      if (
+        requestedStaffView !== effectiveStaffView ||
+        (requestedThreadId !== null && requestedThreadId !== threadId)
+      ) {
+        submissionRequest.current = null
+        setCreating(false)
+        setSubject('')
+        setBody('')
+        setNotice(null)
+      }
+
+      if (quiet) {
+        setNotice(previous =>
+          previous?.error ? previous : null
+        )
+      }
+
       void onUnreadChanged()
 
       return true
@@ -177,6 +198,30 @@ export function Support({
       requestSequence.current += 1
     }
   }, [refresh])
+
+  useEffect(() => {
+    if (lastRefreshCycle.current === refreshCycle) return
+
+    lastRefreshCycle.current = refreshCycle
+
+    if (loading || busy || creating || pending.current) return
+
+    const timer = window.setTimeout(() => {
+      if (!pending.current) {
+        void refresh(staffView, selectedId, true)
+      }
+    }, 0)
+
+    return () => window.clearTimeout(timer)
+  }, [
+    refreshCycle,
+    loading,
+    busy,
+    creating,
+    staffView,
+    selectedId,
+    refresh,
+  ])
 
   const selected = threads.find(thread => thread.id === selectedId)
   const disabled = loading || busy || !access
@@ -259,6 +304,7 @@ export function Support({
     if (!current()) return
 
     pending.current = true
+    requestSequence.current += 1
     setBusy(true)
     setNotice(null)
 
@@ -320,7 +366,7 @@ export function Support({
           cleanedBody,
         ]),
       ),
-      'Enquiry submitted',
+      'Enquiry submitted successfully',
     )
   }
 
@@ -352,7 +398,7 @@ export function Support({
       )
 
       return threadId
-    }, 'Message sent')
+    }, 'Message sent successfully')
   }
 
   async function changeClosedStatus() {
@@ -537,7 +583,10 @@ export function Support({
                     type="button"
                     className="secondary-button compact-button"
                     disabled={disabled}
-                    onClick={() => void refresh(staffView, selected.id)}
+                    onClick={() => {
+                      setNotice(null)
+                      void refresh(staffView, selected.id)
+                    }}
                   >
                     Refresh
                   </button>
@@ -653,7 +702,10 @@ export function Support({
                     type="button"
                     className="secondary-button compact-button"
                     disabled={disabled}
-                    onClick={() => void refresh(staffView, null)}
+                    onClick={() => {
+                      setNotice(null)
+                      void refresh(staffView, null)
+                    }}
                   >
                     Refresh
                   </button>
@@ -710,9 +762,25 @@ export function Support({
 
         {notice && (
           <p
-            className={notice.error ? 'message' : 'secondary'}
+            className={notice.error ? 'message' : 'support-success'}
             role={notice.error ? 'alert' : 'status'}
           >
+            {!notice.error && (
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="m8 12 3 3 5-6" />
+              </svg>
+            )}
             {notice.message}
           </p>
         )}

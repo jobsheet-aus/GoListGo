@@ -166,3 +166,21 @@
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
+
+.workspace-shell .support-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #b9dfc5;
+  border-radius: 6px;
+  background: #eaf6ee;
+  color: #237b46;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.support-success svg {
+  flex-shrink: 0;
+}

@@ -578,6 +578,7 @@ function App() {
         getAccountGeneration={getAccountGeneration}
         isCurrentAccount={isCurrentAccount}
         unreadCounts={supportUnread.counts}
+        refreshCycle={supportUnread.refreshCycle}
         onUnreadChanged={supportUnread.refresh}
         onDone={() => setSupportOpen(false)}
       />
