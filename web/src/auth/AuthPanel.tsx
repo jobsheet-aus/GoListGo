@@ -123,6 +123,13 @@ export function AuthPanel({
         {message && (
           <p className="message">{message}</p>
         )}
+
+        <nav className="auth-footer" aria-label="GoListGo information">
+          <a href="https://golistgo.net">Home</a>
+          <a href="https://golistgo.net/privacy.html">Privacy</a>
+          <a href="https://golistgo.net/terms.html">Terms</a>
+          <a href="https://golistgo.net/support.html">Support</a>
+        </nav>
       </section>
     </main>
   )
