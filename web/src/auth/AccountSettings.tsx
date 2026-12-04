@@ -266,6 +266,7 @@ export function AccountSettings({
                 <li>Other members will lose access to those lists</li>
                 <li>You will be removed from lists owned by other people</li>
                 <li>Your contributions to other people's lists will remain</li>
+                <li>Your support enquiries and correspondence will be deleted</li>
               </ul>
 
               <div className="account-deletion-actions">

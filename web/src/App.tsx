@@ -13,6 +13,7 @@ import { readInvitationLink } from './sharing/invitationLink'
 import { OwnerSharing } from './sharing/OwnerSharing'
 import { BlockedSenders } from './sharing/BlockedSenders'
 import { AccountSettings } from './auth/AccountSettings'
+import { Support } from './support/Support'
 import { ProfileSetup } from './auth/ProfileSetup'
 import { useProfileSetup } from './auth/useProfileSetup'
 import { ActionMenu } from './components/ActionMenu'
@@ -23,6 +24,7 @@ function App() {
   const [sharingOpen, setSharingOpen] = useState(false)
   const [blockedSendersOpen, setBlockedSendersOpen] = useState(false)
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
+  const [supportOpen, setSupportOpen] = useState(false)
   const [invitationLink, setInvitationLink] = useState(() =>
     readInvitationLink(window.location.pathname, window.location.search))
 
@@ -69,6 +71,7 @@ function App() {
   }, [])
 
   const resetAccountUi = useCallback(() => {
+    setSupportOpen(false)
     setAccountSettingsOpen(false)
     setBlockedSendersOpen(false)
     setListCreating(false)
@@ -559,7 +562,17 @@ function App() {
 
   let workspace = null
 
-  if (accountSettingsOpen) {
+  if (supportOpen) {
+    workspace = (
+      <Support
+        key={`${session.user.id}:${accountEpoch}`}
+        accountId={session.user.id}
+        getAccountGeneration={getAccountGeneration}
+        isCurrentAccount={isCurrentAccount}
+        onDone={() => setSupportOpen(false)}
+      />
+    )
+  } else if (accountSettingsOpen) {
     workspace = (
       <AccountSettings
         key={`${session.user.id}:${accountEpoch}`}
@@ -651,6 +664,7 @@ function App() {
   }
 
   function showMyLists() {
+    setSupportOpen(false)
     setAccountSettingsOpen(false)
     setBlockedSendersOpen(false)
     setSharingOpen(false)
@@ -676,6 +690,7 @@ function App() {
               {
                 label: 'Account settings',
                 onSelect: () => {
+                  setSupportOpen(false)
                   setBlockedSendersOpen(false)
                   setAccountSettingsOpen(true)
                 },
@@ -683,6 +698,7 @@ function App() {
               {
                 label: 'Blocked senders',
                 onSelect: () => {
+                  setSupportOpen(false)
                   setAccountSettingsOpen(false)
                   setBlockedSendersOpen(true)
                 },
@@ -690,6 +706,15 @@ function App() {
               {
                 label: 'Refresh lists',
                 onSelect: () => void reconcileAccount(session.user.id),
+              },
+              {
+                label: 'Support',
+                onSelect: () => {
+                  setAccountSettingsOpen(false)
+                  setBlockedSendersOpen(false)
+                  setSharingOpen(false)
+                  setSupportOpen(true)
+                },
               },
               {
                 label: 'Sign out',
@@ -703,7 +728,7 @@ function App() {
         <aside className="workspace-sidebar" aria-label="My lists">
       <MyLists
         selectedListId={
-          accountSettingsOpen || blockedSendersOpen
+          accountSettingsOpen || blockedSendersOpen || supportOpen
             ? undefined
             : selectedSnapshot?.list?.id
         }
@@ -729,6 +754,7 @@ function App() {
         reorderPersonalLists={reorderPersonalLists}
         snapshotLoading={snapshotLoading || mutationBusy || busy}
         openOnlineList={async id => {
+          setSupportOpen(false)
           setAccountSettingsOpen(false)
           setBlockedSendersOpen(false)
           setSharingOpen(false)
