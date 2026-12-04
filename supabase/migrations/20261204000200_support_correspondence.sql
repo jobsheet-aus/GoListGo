@@ -236,7 +236,8 @@ $$;
 
 create function jsimplelist.create_support_thread(
     p_subject text,
-    p_message text
+    p_message text,
+    p_request_id uuid default gen_random_uuid()
 )
 returns uuid
 language plpgsql
@@ -250,13 +251,46 @@ declare
     submitted_at timestamptz;
 begin
     if p_subject is null
-       or char_length(trim(p_subject)) not between 1 and 100 then
+       or char_length(p_subject) > 100
+       or p_subject !~ '[^[:space:]]' then
         raise exception 'Subject must contain 1 to 100 characters';
     end if;
 
     if p_message is null
-       or char_length(trim(p_message)) not between 1 and 3000 then
+       or char_length(p_message) > 3000
+       or p_message !~ '[^[:space:]]' then
         raise exception 'Message must contain 1 to 3000 characters';
+    end if;
+
+    if p_request_id is null then
+        raise exception 'Invalid support request identifier';
+    end if;
+
+    perform jsimplelist_private.lock_support_account(actor_id);
+
+    if exists (
+        select 1
+        from jsimplelist_private.support_threads
+        where id = p_request_id
+    ) then
+        if exists (
+            select 1
+            from jsimplelist_private.support_threads t
+            where t.id = p_request_id
+              and t.owner_id = actor_id
+              and t.subject = trim(p_subject)
+              and (
+                  select m.body = trim(p_message)
+                  from jsimplelist_private.support_messages m
+                  where m.thread_id = t.id
+                  order by m.created_at, m.id
+                  limit 1
+              )
+        ) then
+            return p_request_id;
+        end if;
+
+        raise exception 'Support request identifier conflict';
     end if;
 
     perform jsimplelist_private.check_support_submission(
@@ -266,12 +300,14 @@ begin
     submitted_at := clock_timestamp();
 
     insert into jsimplelist_private.support_threads (
+        id,
         owner_id,
         subject,
         created_at,
         updated_at
     )
     values (
+        p_request_id,
         actor_id,
         trim(p_subject),
         submitted_at,
@@ -426,7 +462,8 @@ $$;
 create function jsimplelist.send_support_message(
     p_thread_id uuid,
     p_message text,
-    p_as_support boolean default false
+    p_as_support boolean default false,
+    p_request_id uuid default gen_random_uuid()
 )
 returns uuid
 language plpgsql
@@ -445,13 +482,45 @@ begin
     end if;
 
     if p_message is null
-       or char_length(trim(p_message)) not between 1 and 3000 then
+       or char_length(p_message) > 3000
+       or p_message !~ '[^[:space:]]' then
         raise exception 'Message must contain 1 to 3000 characters';
     end if;
 
+    if p_request_id is null then
+        raise exception 'Invalid support request identifier';
+    end if;
+
+    perform jsimplelist_private.lock_support_account(actor_id);
+
     if p_as_support then
         perform jsimplelist_private.require_support_staff(actor_id);
-    else
+    end if;
+
+    if exists (
+        select 1
+        from jsimplelist_private.support_messages
+        where id = p_request_id
+    ) then
+        if exists (
+            select 1
+            from jsimplelist_private.support_messages m
+            join jsimplelist_private.support_threads t
+                on t.id = m.thread_id
+            where m.id = p_request_id
+              and m.thread_id = p_thread_id
+              and m.sender_id = actor_id
+              and m.from_support = p_as_support
+              and m.body = trim(p_message)
+              and (p_as_support or t.owner_id = actor_id)
+        ) then
+            return p_request_id;
+        end if;
+
+        raise exception 'Support request identifier conflict';
+    end if;
+
+    if not p_as_support then
         perform jsimplelist_private.check_support_submission(
             actor_id, false
         );
@@ -475,6 +544,7 @@ begin
     submitted_at := clock_timestamp();
 
     insert into jsimplelist_private.support_messages (
+        id,
         thread_id,
         sender_id,
         from_support,
@@ -482,6 +552,7 @@ begin
         created_at
     )
     values (
+        p_request_id,
         p_thread_id,
         actor_id,
         p_as_support,
@@ -612,20 +683,20 @@ from public, anon, authenticated, service_role;
 
 revoke all on function
     jsimplelist.get_support_access(),
-    jsimplelist.create_support_thread(text, text),
+    jsimplelist.create_support_thread(text, text, uuid),
     jsimplelist.get_support_threads(boolean),
     jsimplelist.get_support_messages(uuid, boolean),
-    jsimplelist.send_support_message(uuid, text, boolean),
+    jsimplelist.send_support_message(uuid, text, boolean, uuid),
     jsimplelist.set_support_thread_closed(uuid, boolean),
     jsimplelist.set_support_restriction(uuid, boolean)
 from public, anon, authenticated, service_role;
 
 grant execute on function
     jsimplelist.get_support_access(),
-    jsimplelist.create_support_thread(text, text),
+    jsimplelist.create_support_thread(text, text, uuid),
     jsimplelist.get_support_threads(boolean),
     jsimplelist.get_support_messages(uuid, boolean),
-    jsimplelist.send_support_message(uuid, text, boolean),
+    jsimplelist.send_support_message(uuid, text, boolean, uuid),
     jsimplelist.set_support_thread_closed(uuid, boolean),
     jsimplelist.set_support_restriction(uuid, boolean)
 to authenticated;

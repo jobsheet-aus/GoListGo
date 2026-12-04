@@ -821,6 +821,108 @@ def test_concurrent_support_email_claims():
         ))
 
 
+def test_concurrent_support_retries():
+    """Concurrent identical requests must produce one submission."""
+    import json
+    from threading import Barrier
+    from concurrent.futures import ThreadPoolExecutor
+
+    owner, staff, enquiry, reply = (
+        str(uuid.uuid4()) for _ in range(4)
+    )
+
+    sql(DB, query=(
+        "INSERT INTO auth.users(id,email,email_confirmed_at) VALUES "
+        f"('{owner}','{owner}@example.invalid',now()),"
+        f"('{staff}','{staff}@example.invalid',now()); "
+        "INSERT INTO jsimplelist_private.support_staff(user_id) "
+        f"VALUES ('{staff}');"
+    ))
+
+    try:
+        claims = json.dumps({'sub': owner})
+
+        def race(statement, expected):
+            barrier = Barrier(2)
+
+            def submit():
+                barrier.wait(timeout=10)
+
+                return sql(DB, query=(
+                    "SET ROLE authenticated; "
+                    f"SET request.jwt.claims = '{claims}'; "
+                    f"{statement}"
+                ), capture=True).strip()
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first = pool.submit(submit)
+                second = pool.submit(submit)
+
+                results = [
+                    first.result(timeout=30),
+                    second.result(timeout=30),
+                ]
+
+            if any(result != expected for result in results):
+                raise RuntimeError(
+                    'Concurrent support retry returned incorrect identifier'
+                )
+
+        race(
+            "SELECT jsimplelist.create_support_thread("
+            "'Concurrent retry','Initial message',"
+            f"'{enquiry}');",
+            enquiry,
+        )
+
+        race(
+            "SELECT jsimplelist.send_support_message("
+            f"'{enquiry}','Follow-up message',false,'{reply}');",
+            reply,
+        )
+
+        result = json.loads(sql(DB, query=(
+            "SELECT jsonb_build_object("
+            "'threads', ("
+            "SELECT count(*) "
+            "FROM jsimplelist_private.support_threads "
+            f"WHERE owner_id = '{owner}'"
+            "), "
+            "'messages', ("
+            "SELECT count(*) "
+            "FROM jsimplelist_private.support_messages "
+            f"WHERE thread_id = '{enquiry}'"
+            "), "
+            "'notifications', ("
+            "SELECT count(*) "
+            "FROM jsimplelist_private.support_email_outbox o "
+            "JOIN jsimplelist_private.support_messages m "
+            "ON m.id = o.message_id "
+            f"WHERE m.thread_id = '{enquiry}' "
+            f"AND o.recipient_id = '{staff}'"
+            "));"
+        ), capture=True).strip())
+
+        expected = {
+            'threads': 1,
+            'messages': 2,
+            'notifications': 2,
+        }
+
+        if result != expected:
+            raise RuntimeError(
+                f'Concurrent support retries duplicated submissions: {result}'
+            )
+
+        print('PASS: concurrent support retries', flush=True)
+
+    finally:
+        sql(DB, query=(
+            "DELETE FROM auth.users "
+            f"WHERE id IN ('{owner}','{staff}');"
+        ))
+
+
 def main():
     # Never run against the ordinary development server or an arbitrary PG target.
     path = sql('postgres', query='SHOW data_directory', capture=True).strip()
@@ -848,6 +950,7 @@ def main():
         test_concurrent_personal_order()
         test_concurrent_support_submission()
         test_concurrent_support_email_claims()
+        test_concurrent_support_retries()
         print('PASS: database migrations and regression tests')
     finally:
         sql('postgres', query=f'DROP DATABASE {DB}')
