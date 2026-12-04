@@ -32,6 +32,24 @@ create table jsimplelist_private.support_messages (
     created_at timestamptz not null default now()
 );
 
+create table jsimplelist_private.support_message_reads (
+    message_id uuid not null
+        references jsimplelist_private.support_messages(id)
+        on delete cascade,
+    user_id uuid not null
+        references auth.users(id)
+        on delete cascade,
+    primary key (message_id, user_id)
+);
+
+alter table jsimplelist_private.support_message_reads
+enable row level security;
+
+revoke all on table
+    jsimplelist_private.support_message_reads
+from public, anon, authenticated, service_role;
+
+
 create table jsimplelist_private.support_restrictions (
     user_id uuid primary key
         references auth.users(id) on delete cascade,
@@ -368,7 +386,20 @@ begin
                 'updated_at', t.updated_at,
                 'closed_at', t.closed_at,
                 'latest_message', m.body,
-                'latest_from_support', m.from_support
+                'latest_from_support', m.from_support,
+                'unread', exists (
+                    select 1
+                    from jsimplelist_private.support_messages sm
+                    where sm.thread_id = t.id
+                      and sm.from_support <> p_staff_view
+                      and sm.sender_id is distinct from actor_id
+                      and not exists (
+                          select 1
+                          from jsimplelist_private.support_message_reads r
+                          where r.message_id = sm.id
+                            and r.user_id = actor_id
+                      )
+                )
             )
             ||
             case when p_staff_view then
@@ -410,13 +441,13 @@ create function jsimplelist.get_support_messages(
 )
 returns jsonb
 language plpgsql
-stable
 security definer
 set search_path = ''
 as $$
 declare
     actor_id uuid :=
         jsimplelist_private.require_support_identity();
+    result jsonb;
 begin
     if p_staff_view is null then
         raise exception 'Invalid support view';
@@ -436,23 +467,42 @@ begin
         raise exception 'Enquiry not found or access denied';
     end if;
 
-    return coalesce((
-        select jsonb_agg(
-            jsonb_build_object(
-                'id', m.id,
-                'body', m.body,
-                'from_support', m.from_support,
-                'created_at', m.created_at
+    with correspondence as materialized (
+            select m.*
+            from jsimplelist_private.support_messages m
+            where m.thread_id = p_thread_id
+        ),
+        recorded_reads as (
+            insert into jsimplelist_private.support_message_reads (
+                message_id,
+                user_id
             )
-            ||
-            case when p_staff_view then
-                jsonb_build_object('sender_id', m.sender_id)
-            else '{}'::jsonb end
-            order by m.created_at, m.id
+            select m.id, actor_id
+            from correspondence m
+            where m.from_support <> p_staff_view
+              and m.sender_id is distinct from actor_id
+            on conflict (message_id, user_id) do nothing
         )
-        from jsimplelist_private.support_messages m
-        where m.thread_id = p_thread_id
-    ), '[]'::jsonb);
+        select coalesce(
+            jsonb_agg(
+                jsonb_build_object(
+                    'id', m.id,
+                    'body', m.body,
+                    'from_support', m.from_support,
+                    'created_at', m.created_at
+                )
+                ||
+                case when p_staff_view then
+                    jsonb_build_object('sender_id', m.sender_id)
+                else '{}'::jsonb end
+                order by m.created_at, m.id
+            ),
+            '[]'::jsonb
+        )
+        into result
+        from correspondence m;
+
+    return result;
 end;
 $$;
 

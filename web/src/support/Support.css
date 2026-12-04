@@ -103,6 +103,22 @@
 
 .support-thread-heading strong {
   overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.support-thread.unread .support-thread-heading strong {
+  font-weight: 700;
+}
+
+.workspace-shell .support-thread.unread {
+  border-color: #a9cbd9;
+  background: #f0f7fa;
+}
+
+.support-unread-indicator {
+  color: #076f91;
+  font-weight: 600;
+  margin-right: 8px;
 }
 
 .support-thread-heading > span,

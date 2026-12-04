@@ -13,6 +13,7 @@ export type SupportThread = {
   closed_at: string | null
   latest_message: string | null
   latest_from_support: boolean | null
+  unread: boolean
   owner_id?: string
   owner_email?: string
   owner_display_name?: string | null

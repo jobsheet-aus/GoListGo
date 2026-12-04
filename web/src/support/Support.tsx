@@ -127,7 +127,11 @@ export function Support({
 
       setAccess(capabilities)
       setStaffView(effectiveStaffView)
-      setThreads(entries)
+      setThreads(entries.map(entry =>
+        entry.id === threadId
+          ? { ...entry, unread: false }
+          : entry
+      ))
       setSelectedId(threadId)
       setMessages(correspondence)
 
@@ -629,13 +633,20 @@ export function Support({
                     <button
                       key={thread.id}
                       type="button"
-                      className="support-thread"
+                      className={`support-thread${thread.unread ? ' unread' : ''}`}
                       disabled={disabled}
                       onClick={() => openThread(thread.id)}
                     >
                       <span className="support-thread-heading">
                         <strong>{thread.subject}</strong>
-                        <span>{thread.closed_at ? 'Closed' : 'Open'}</span>
+                        <span>
+                          {thread.unread && (
+                            <span className="support-unread-indicator">
+                              Unread
+                            </span>
+                          )}
+                          {thread.closed_at ? 'Closed' : 'Open'}
+                        </span>
                       </span>
 
                       {staffView && (
