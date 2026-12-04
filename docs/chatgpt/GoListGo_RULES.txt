@@ -1,5 +1,5 @@
 GoListGo durable working rules
-Updated: 2026-12-01
+Updated: 2026-12-04
 
 REPOSITORY AND SHELL
 --------------------
@@ -54,7 +54,7 @@ GIT / COMMIT DISCIPLINE
 - Stage files explicitly; do not use broad git add . or equivalent.
 - Keep unrelated structural changes and behaviour changes separate when practical.
 - A cohesive working checkpoint may be committed and pushed before a session closes.
-- Git push is source-control work; hosted deployment is a separate deliberate operation.
+- Git push requires explicit approval. Verify whether connected hosting services automatically deploy the pushed branch. Hosted deployment also requires explicit approval.
 - Do not commit secrets, keystores, signing passwords, API secrets or temporary secret files.
 - Verify local secret files are ignored with git check-ignore before relying on them.
 
@@ -77,7 +77,7 @@ DATABASE / SUPABASE
 - Ordinary client possession of a UUID, URL, token or invitation identifier must not directly write/grant shared-list membership.
 - Invitations grant permission to join a list, never permission to authenticate an account. Use ordinary verified-email authentication and authoritative recipient RPCs. Retire legacy handoff authentication at coordinated cutover.
 - Authentication establishes identity; GoListGo database rules establish product authority.
-- Apply hosted migrations deliberately and record whether they have actually been applied.
+- Apply hosted migrations deliberately and record whether they have actually been applied. Discover current migration history and deployed function state dynamically.
 - Deploy Edge Functions deliberately and verify the deployed function separately.
 - Do not invent security-sensitive mechanisms when Supabase already provides an appropriate authenticated primitive.
 - Canonical database changes use timestamped files in `supabase/migrations` and are applied through the repository-root `supabase.cmd` wrapper. The wrapper loads external credentials automatically and invokes the project-installed CLI directly, bypassing the unreliable npm Windows shim. Avoid routine ad-hoc SQL Editor changes when a migration is appropriate.
@@ -100,10 +100,11 @@ BROWSER-FIRST DEVELOPMENT
 - Both clients use the same authoritative Supabase backend and business rules.
 - Prefer two independent desktop browser sessions for sharing integration tests before undertaking equivalent Android testing.
 - Maintain a single feature register distinguishing implementation, automated tests, practical verification and intentional platform differences.
+- Complete browser release and acceptance before substantial Android alignment work.
 
 PRODUCT / UX
 ------------
-- GoListGo is local-first; local-only use remains account-free.
+- Android remains local-first and account-free for local-only lists. Browser use requires an account and stores lists online.
 - Online/sharing features must not make local lists online implicitly except where the user has explicitly chosen an operation whose meaning clearly requires it.
 - Prefer simple product language over backend terminology.
 - Do not expose implementation terms such as self-share to users.

@@ -1,87 +1,112 @@
 # GoListGo
 
-GoListGo is a small, straightforward Android app for To-do, Shopping, and Discussion lists.
+GoListGo is a straightforward list application for shopping lists,
+to-do lists and discussion lists.
 
-It is designed to remain useful as a local-only app while also supporting optional private online sync and sharing.
+It provides a complete browser application with private online
+lists and optional sharing. The native Android application also
+supports account-free local lists and offline use.
 
-GoListGo is produced by JobSheet ([www.jobsheet.com.au](http://www.jobsheet.com.au)) and is copyright © 2026 21 TWELVE CONSULTING PTY LTD.
+GoListGo is operated by 21 TWELVE CONSULTING PTY LTD
+(ACN 692 386 771).
 
-## Features
+## Public website and application
 
-* User-named To-do, Shopping, and Discussion lists
-* Shopping lists with quantity
-* Add, edit, complete, uncheck and delete items
-* Completed items remain available below incomplete items
-* Bulk uncheck with Undo on Android
-* Pinch to resize list text
-* Remembers the last active list
-* Local persistence across app restarts
-* Local-only use without an account
-* Optional online sync and private list sharing
-* Optional browser access for online lists
-* Email invitation workflow for shared lists
-* Offline use of cached shared lists
-* Compact Android interface
-* Manrope font bundled with the app
-* No advertising or analytics
+- Product website: https://golistgo.net
+- Browser application: https://app.golistgo.net
+- Support: https://golistgo.net/support.html
+- Privacy Policy: https://golistgo.net/privacy.html
+- Terms of Use: https://golistgo.net/terms.html
+- Account deletion: https://golistgo.net/delete-account.html
 
-## Local-first design
+The browser-first public release is being prepared.
+Android alignment and the new Google Play release will follow.
 
-Local lists remain on the Android device unless the user explicitly chooses an operation that makes a particular list available online.
+## Browser features
 
-Signing in does not automatically upload existing local lists.
+- Named shopping, to-do and discussion lists
+- Shopping quantities
+- Item creation, editing, completion and deletion
+- Manual list and item ordering
+- Bulk completion controls with conditional undo
+- Private online lists and optional sharing
+- Email invitations and pending invitation management
+- Shared-list membership and access management
+- Sender blocking and unblocking
+- Passwordless email verification
+- Account settings and permanent account deletion
+- Integrated support correspondence
+- Responsive desktop and mobile layouts
+- No advertising
 
-Online and shared lists remain cached locally so they can continue to be used when the device is temporarily offline.
+## Architecture
 
-## Online sharing
+The browser application uses React, TypeScript and Vite.
 
-An account is required only for online features.
+The native Android application uses Kotlin, Jetpack Compose and
+Room. Android retains account-free local lists, explicit online
+conversion and account-safe offline caching.
 
-Online lists can be used across devices signed in to the same GoListGo account or shared privately with other people.
+Supabase provides shared authentication, database, access control,
+realtime and backend services.
 
-Browser access is available at:
+The public website and browser application use Cloudflare hosting.
 
-https://jslist.jobsheet.com.au
+Online functionality is developed and verified in the browser
+first, then aligned with native Android.
 
-The public GoListGo product page is:
+The overriding development principle is the simplest reliable
+implementation, preserving security, data integrity and account
+isolation.
 
-https://golistgo.net
-
-## Requirements
-
-* Android 8.0 (API 26) or later
-
-## Build
+## Browser development
 
 From the repository root in Windows CMD:
 
-```cmd
-release doctor
-release apk
-release install
-```
+    npm --prefix web run dev
 
-Use `release bundle` to build the Google Play upload bundle. See [Android release operations](docs/operations/android-release.md) for signing and recovery requirements.
+Browser validation:
 
-The new Android application ID is `net.golistgo.app`. The currently published legacy application uses `au.com.jobsheet.jsimplelist`. The new listing is pending; local-only data does not automatically transfer between these applications.
+    npm --prefix web run build && npm --prefix web run lint && node --test web/tests/*.test.mjs
 
-## Privacy
+## Backend validation
 
-Local-only lists remain stored on the Android device.
+    python tools/test_database.py && deno check supabase/functions && deno test --allow-env supabase/functions
 
-If the user chooses online sync or sharing, the relevant account, membership, invitation and list data is processed by the GoListGo online service so those features can operate.
+The database regression utility uses a disposable local test
+database. Hosted changes require deliberate deployment.
 
-GoListGo does not include advertising or analytics.
+## Public website
 
-Privacy policy:
+The static public website is maintained in golistgo-site/.
 
-https://jobsheet.com.au/jsimplelist-privacy.html
+    python tools/validate_website.py
 
-## Changelog
+See [website operations](golistgo-site/README.md).
 
-Release history is maintained in:
+## Android development
 
-`CHANGELOG.md`
+Minimum supported Android version: Android 8.0 (API 26).
+
+    call release doctor && call release apk && call release install
+
+Use release bundle to build the Google Play upload bundle.
+
+See [Android release operations](docs/operations/android-release.md)
+for signing and recovery requirements.
+
+The permanent Android application ID is net.golistgo.app.
+The legacy published application uses au.com.jobsheet.jsimplelist.
+
+Local-only data does not automatically transfer between these
+separately installed applications.
+
+## Project documentation
+
+- [Feature register](docs/FEATURES.md)
+- [Changelog](CHANGELOG.md)
+- [Project context](docs/chatgpt/GoListGo_CONTEXT.txt)
+- [Development rules](docs/chatgpt/GoListGo_RULES.txt)
 
 ## Licence
 

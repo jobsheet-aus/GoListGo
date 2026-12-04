@@ -2,12 +2,64 @@
 
 This document records significant user-facing changes to GoListGo (formerly JSimpleList).
 
-## Relaunch — In development
+## Browser-first relaunch - Release preparation
 
-- New independent Android application identity and signing infrastructure
-- Existing online accounts and backend retained
-- Public domain migration and new Play listing pending
-- Local-only data does not automatically migrate from the legacy application
+### Browser application
+
+- Complete responsive desktop and mobile workspace
+- Modular authentication, list state and mutation handling
+- Manual personal list ordering and atomic item reordering
+- Bulk completion controls and conditional undo
+- List deletion and shared-list departure
+- Account settings and required display names
+- Permanent account deletion
+- Account-safe asynchronous reconciliation
+
+### Invitations and sharing
+
+- Universal invitation email
+- Supplementary Android push where applicable
+- Ordinary verified-email authentication
+- Pending invitations, acceptance and decline
+- Owner invitation management and member removal
+- Sender blocking and unblocking
+- Server-enforced sending limits and expiry
+- Verified sender and recipient authority
+
+### Support
+
+- Authenticated support enquiries and correspondence
+- Administrative inbox, replies and enquiry management
+- Account-specific restrictions
+- Idempotent submissions
+- Independent read receipts and unread indicators
+- Automatic correspondence refresh
+- Durable queued email notifications
+
+### Website and infrastructure
+
+- Independent public website and browser domains
+- Updated branding, support and legal documents
+- Canonical URLs, sitemap and website validation
+- Shared outbound email identity
+- Incoming email reply rejection
+- Shared Edge Function CORS and Firebase infrastructure
+- Reproducible Edge Function dependency locking
+- Hosted PostgreSQL backup utility
+- Support administration and scheduler utilities
+
+### Android
+
+- Independent application identity and signing infrastructure
+- Existing account and backend continuity
+- Durable ordinary item-mutation persistence foundation
+- Replacement workflow alignment remains outstanding
+- New Google Play listing remains outstanding
+- Local-only data does not automatically migrate
+
+Public browser deployment and production acceptance remain
+outstanding. Historical releases below retain their original
+product and infrastructure references.
 
 ## 2.1 — 12 October 2026
 
