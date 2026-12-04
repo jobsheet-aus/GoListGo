@@ -20,6 +20,8 @@ import { useProfileSetup } from './auth/useProfileSetup'
 import { ActionMenu } from './components/ActionMenu'
 import './App.css'
 
+const DEFAULT_LIST_KIND = 'SHOPPING'
+
 function App() {
   const [message, setMessage] = useState('')
   const [sharingOpen, setSharingOpen] = useState(false)
@@ -46,7 +48,7 @@ function App() {
   const mutationGate = useRef(createMutationGate())
   const [creatingList, setCreatingList] = useState(false)
   const [newListName, setNewListName] = useState('')
-  const [newListKind, setNewListKind] = useState('TODO')
+  const [newListKind, setNewListKind] = useState(DEFAULT_LIST_KIND)
   const [listCreating, setListCreating] = useState(false)
   const [completionUndo, setCompletionUndo] = useState<{
     listId: string
@@ -78,7 +80,7 @@ function App() {
     setListCreating(false)
     setCreatingList(false)
     setNewListName('')
-    setNewListKind('TODO')
+    setNewListKind(DEFAULT_LIST_KIND)
   }, [])
 
   const {
@@ -155,7 +157,7 @@ function App() {
     }, async isCurrent => {
       setCreatingList(false)
       setNewListName('')
-      setNewListKind('TODO')
+      setNewListKind(DEFAULT_LIST_KIND)
       await loadOnlineLists(account)
       if (isCurrent()) await openOnlineList(id)
     })

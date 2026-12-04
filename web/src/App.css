@@ -2,46 +2,46 @@
   min-height: 100svh;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: 1.5rem;
   box-sizing: border-box;
 }
 
 .auth-panel {
   width: 100%;
-  max-width: 420px;
+  max-width: 26.25rem;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 0.875rem;
 }
 
 .auth-panel h1 {
-  margin: 0 0 8px;
-  font-size: 30px;
+  margin: 0 0 0.5rem;
+  font-size: 1.875rem;
   font-weight: 650;
 }
 
 .auth-panel label {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
 .auth-panel input {
   box-sizing: border-box;
   width: 100%;
-  min-height: 48px;
+  min-height: 3rem;
   border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 10px 12px;
+  border-radius: 0.5rem;
+  padding: 0.625rem 0.75rem;
   font: inherit;
   background: #ffffff;
   color: #111827;
 }
 
 .auth-panel button {
-  min-height: 44px;
+  min-height: 2.75rem;
   border: 0;
-  border-radius: 8px;
-  padding: 9px 14px;
+  border-radius: 0.5rem;
+  padding: 0.5625rem 0.875rem;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -63,11 +63,11 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px 20px;
-  margin-top: 12px;
-  padding-top: 16px;
+  gap: 0.75rem 1.25rem;
+  margin-top: 0.75rem;
+  padding-top: 1rem;
   border-top: 1px solid #e2e8f0;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .auth-footer a {
@@ -82,60 +82,60 @@
 }
 
 .secondary {
-  margin: 0 0 6px;
+  margin: 0 0 0.375rem;
   color: #64748b;
 }
 
 .signed-in {
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .message {
-  margin: 4px 0 0;
+  margin: 0.25rem 0 0;
   color: #b42318;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .online-lists {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0.625rem;
 }
 
 .online-lists-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 0.75rem;
 }
 
 .online-lists-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 0.375rem;
 }
 
 .new-list-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px;
+  gap: 0.5rem;
   align-items: center;
 }
 
 .auth-panel .new-list-form select {
-  min-height: 48px;
+  min-height: 3rem;
   box-sizing: border-box;
   border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 10px 12px;
+  border-radius: 0.5rem;
+  padding: 0.625rem 0.75rem;
   background: #ffffff;
   color: #111827;
   font: inherit;
 }
 
 .auth-panel .new-list-form button {
-  min-height: 48px;
+  min-height: 3rem;
 }
 
 @media (max-width: 520px) {
@@ -151,19 +151,19 @@
 
 .online-lists-heading h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 1.125rem;
 }
 
 .auth-panel .compact-button {
   width: auto;
-  min-height: 36px;
-  padding: 6px 10px;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.625rem;
 }
 
 .online-list-rows {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 .auth-panel .online-list-row {
@@ -171,10 +171,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 12px;
+  gap: 1rem;
+  padding: 0.75rem;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  border-radius: 0.5rem;
   background: #ffffff;
   color: #111827;
   text-align: left;
@@ -189,16 +189,16 @@
 .online-list-row > div {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0.125rem;
 }
 
 .online-list-row strong {
-  font-size: 16px;
+  font-size: 1rem;
 }
 
 .online-list-row span {
   color: #64748b;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .list-role {
@@ -206,33 +206,33 @@
 }
 
 .list-panel {
-  max-width: 560px;
+  max-width: 35rem;
 }
 
 .list-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 1rem;
 }
 
 .app-brand {
-  margin: 0 0 2px;
+  margin: 0 0 0.125rem;
   color: #087ea4;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 650;
 }
 
 .list-name-with-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 0.375rem;
 }
 
 .online-list-status {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: 0 0 0.875rem;
   display: inline-flex;
   color: #64748b;
 }
@@ -243,7 +243,7 @@
 }
 
 .list-header h1 {
-  margin-bottom: 2px;
+  margin-bottom: 0.125rem;
 }
 
 .auth-panel .list-name-button {
@@ -263,33 +263,33 @@
 }
 
 .auth-panel .list-name-edit {
-  width: min(360px, 60vw);
+  width: min(22.5rem, 60vw);
   min-height: 0;
-  padding: 2px 4px;
-  border-radius: 4px;
+  padding: 0.125rem 0.25rem;
+  border-radius: 0.25rem;
   font-size: inherit;
   font-weight: inherit;
   line-height: inherit;
 }
 
 .item-heading-row {
-  min-height: 36px;
+  min-height: 2.25rem;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.625rem;
   border-bottom: 1px solid #e2e8f0;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
 .drag-heading-spacer {
-  width: 24px;
-  flex: 0 0 24px;
+  width: 1.5rem;
+  flex: 0 0 1.5rem;
 }
 
 .item-heading-quantity {
-  width: 36px;
-  flex: 0 0 36px;
+  width: 2.25rem;
+  flex: 0 0 2.25rem;
   text-align: right;
 }
 
@@ -300,9 +300,9 @@
 .auth-panel .item-delete-all-button {
   flex: 0 0 auto;
   min-height: 0;
-  padding: 4px 8px;
+  padding: 0.25rem 0.5rem;
   color: #087ea4;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .item-rows {
@@ -311,23 +311,23 @@
 }
 
 .item-row {
-  min-height: 44px;
+  min-height: 2.75rem;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.625rem;
   border-bottom: 1px solid #e2e8f0;
 }
 
 .item-check {
-  width: 20px;
-  flex: 0 0 20px;
+  width: 1.25rem;
+  flex: 0 0 1.25rem;
   text-align: center;
   font-weight: 700;
 }
 
 .item-quantity {
-  width: 36px;
-  flex: 0 0 36px;
+  width: 2.25rem;
+  flex: 0 0 2.25rem;
   color: #64748b;
   text-align: right;
 }
@@ -342,17 +342,17 @@
 }
 
 .auth-panel .item-check-button {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  flex: 0 0 28px;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  flex: 0 0 1.75rem;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: 1px solid #cbd5e1;
-  border-radius: 5px;
+  border-radius: 0.3125rem;
   background: #ffffff;
   color: #ffffff;
   line-height: 1;
@@ -376,12 +376,12 @@
 .item-entry-form {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.625rem;
 }
 
 .auth-panel .item-entry-quantity {
-  width: 64px;
-  flex: 0 0 64px;
+  width: 4rem;
+  flex: 0 0 4rem;
   text-align: right;
 }
 
@@ -393,7 +393,7 @@
 .auth-panel .item-entry-add {
   width: auto;
   flex: 0 0 auto;
-  min-height: 48px;
+  min-height: 3rem;
 }
 
 .auth-panel .item-description-button {
@@ -414,8 +414,8 @@
 }
 
 .auth-panel .item-edit-quantity {
-  width: 64px;
-  flex: 0 0 64px;
+  width: 4rem;
+  flex: 0 0 4rem;
   text-align: right;
 }
 
@@ -446,9 +446,9 @@
 .auth-panel .item-delete-button {
   flex: 0 0 auto;
   min-height: 0;
-  padding: 4px 8px;
+  padding: 0.25rem 0.5rem;
   color: #087ea4;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* Authenticated workspace */
@@ -497,11 +497,13 @@
 }
 
 .workspace-header .workspace-brand {
-  flex: 0 0 206px;
+  flex: 0 0 156px;
 }
 
 .workspace-shell .workspace-account-controls .action-menu-trigger {
   width: auto;
+  height: 36px;
+  min-height: 36px;
   padding: 0 10px;
   gap: 8px;
   color: var(--workspace-muted);
@@ -520,27 +522,27 @@
 
 .workspace-body {
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
+  grid-template-columns: 15.625rem minmax(0, 1fr);
   min-height: calc(100svh - 60px);
 }
 
 .workspace-sidebar {
   box-sizing: border-box;
   min-width: 0;
-  padding: 22px 14px;
+  padding: 1.375rem 0.875rem;
   background: #f5f7f9;
   border-right: 1px solid var(--workspace-line);
 }
 
-.workspace-sidebar .sidebar-panel { max-width: none; gap: 20px; }
-.workspace-sidebar .online-lists-heading { flex-wrap: wrap; gap: 6px; }
-.workspace-sidebar .online-lists-heading h2 { font-size: 17px; }
-.workspace-sidebar .online-lists-actions { margin-left: auto; gap: 6px; }
+.workspace-sidebar .sidebar-panel { max-width: none; gap: 1.25rem; }
+.workspace-sidebar .online-lists-heading { flex-wrap: wrap; gap: 0.375rem; }
+.workspace-sidebar .online-lists-heading h2 { font-size: 1.0625rem; }
+.workspace-sidebar .online-lists-actions { margin-left: auto; gap: 0.375rem; }
 
 .workspace-sidebar .new-list-button {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
+  width: 2rem;
+  height: 2rem;
+  min-height: 2rem;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -553,61 +555,61 @@
   background: #076f91;
 }
 .workspace-sidebar .new-list-form { grid-template-columns: minmax(0, 1fr); }
-.workspace-sidebar .online-list-rows { gap: 4px; }
+.workspace-sidebar .online-list-rows { gap: 0.25rem; }
 .workspace-sidebar .online-list-row {
   background: transparent;
   border: 1px solid transparent;
-  padding: 10px 12px;
-  min-height: 54px;
-  gap: 8px;
+  padding: 0.625rem 0.75rem;
+  min-height: 3.375rem;
+  gap: 0.5rem;
 }
 .workspace-sidebar .online-list-row > div { min-width: 0; }
-.workspace-sidebar .online-list-row strong { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.workspace-sidebar .online-list-row strong { font-size: max(0.875rem, 0.8125em); font-weight: 600; overflow-wrap: anywhere; }
 
 .auth-panel .online-list-row .list-row-kind {
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 400;
   color: #718096;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 .workspace-sidebar .online-list-row .list-role {
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 500;
   color: var(--workspace-accent);
 }
 .workspace-sidebar .online-list-row.selected {
   border-color: #c4e1eb;
   border-left: 3px solid var(--workspace-accent);
-  padding-left: 10px;
+  padding-left: 0.625rem;
   background: #e1eff5;
 }
-.workspace-sidebar .sharing-navigation { display: flex; flex-wrap: wrap; gap: 4px; }
+.workspace-sidebar .sharing-navigation { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 
 .workspace-content {
   box-sizing: border-box;
   min-width: 0;
-  padding: 30px clamp(20px, 4vw, 56px);
+  padding: 1.875rem clamp(1.25rem, 4vw, 3.5rem);
 }
-.workspace-content .workspace-list { width: 100%; max-width: 640px; gap: 16px; }
-.workspace-content .list-header { margin-bottom: 8px; align-items: flex-start; }
+.workspace-content .workspace-list { width: 100%; max-width: 40rem; gap: 1rem; }
+.workspace-content .list-header { margin-bottom: 0.5rem; align-items: flex-start; }
 .workspace-content .list-header > div:first-child { min-width: 0; }
-.workspace-content .list-header h1 { font-size: 26px; overflow-wrap: anywhere; }
-.workspace-content .list-header .sharing-navigation { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.workspace-content .list-header h1 { font-size: 1.625rem; overflow-wrap: anywhere; }
+.workspace-content .list-header .sharing-navigation { display: flex; flex-wrap: wrap; gap: 0.375rem; justify-content: flex-end; }
 .workspace-content .item-description-button { overflow-wrap: anywhere; }
-.workspace-content .item-row { min-height: 46px; }
+.workspace-content .item-row { min-height: 2.875rem; }
 .workspace-content .workspace-back { display: none; }
 .workspace-content .app-shell { min-height: 0; display: block; padding: 0; }
-.workspace-content .app-shell .auth-panel { max-width: 640px; }
-.workspace-empty { padding: 10px 0; color: var(--workspace-muted); }
-.workspace-empty h1 { font-size: 26px; font-weight: 650; color: #20303d; margin: 0 0 12px; }
+.workspace-content .app-shell .auth-panel { max-width: 40rem; }
+.workspace-empty { padding: 0.625rem 0; color: var(--workspace-muted); }
+.workspace-empty h1 { font-size: 1.625rem; font-weight: 650; color: #20303d; margin: 0 0 0.75rem; }
 .workspace-shell :focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 3px; }
 
 .workspace-shell .sidebar-reorder-row {
   display: flex;
   align-items: center;
   min-width: 0;
-  border-radius: 4px;
+  border-radius: 0.25rem;
 }
 
 .workspace-shell .sidebar-reorder-row .online-list-row {
@@ -619,14 +621,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  min-width: 24px;
-  height: 36px;
-  min-height: 36px;
-  flex: 0 0 24px;
+  width: 1.5rem;
+  min-width: 1.5rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  flex: 0 0 1.5rem;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 0.25rem;
   background: transparent;
   color: #94a3b8;
   cursor: grab;
@@ -665,12 +667,12 @@
 .profile-setup form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0.625rem;
 }
 
 .profile-setup h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 600;
 }
 
@@ -682,25 +684,25 @@
 .account-settings-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 .account-settings-field label {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
 .account-settings-field p {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.5;
 }
 
 .workspace-shell .account-settings-field input {
-  min-height: 36px;
-  height: 36px;
-  padding: 6px 12px;
-  font-size: 14px;
+  min-height: 2.25rem;
+  height: 2.25rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.875rem;
   box-sizing: border-box;
 }
 
@@ -716,40 +718,40 @@
 .workspace-shell .account-settings-actions button,
 .workspace-shell .account-deletion-actions button {
   width: auto;
-  min-height: 32px;
-  padding: 6px 12px;
-  border-radius: 5px;
-  font-size: 13px;
-  line-height: 18px;
+  min-height: 2rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.3125rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
   font-weight: 500;
 }
 
 .account-deletion-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 0.75rem;
   border-top: 1px solid var(--workspace-line);
-  padding-top: 20px;
-  margin-top: 8px;
+  padding-top: 1.25rem;
+  margin-top: 0.5rem;
 }
 
 .account-deletion-section h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 
 .account-deletion-section p {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .account-deletion-section ul {
   margin: 0;
-  padding-left: 20px;
-  font-size: 13px;
+  padding-left: 1.25rem;
+  font-size: 0.8125rem;
   line-height: 1.6;
 }
 
@@ -757,7 +759,7 @@
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 0.5rem;
 }
 
 .workspace-shell .account-delete-button {
@@ -775,15 +777,15 @@
   align-items: center;
   flex: 0 1 auto;
   min-width: 0;
-  gap: 4px;
-  height: 32px;
+  gap: 0.25rem;
+  height: 2rem;
   box-sizing: border-box;
-  padding: 0 4px 0 8px;
+  padding: 0 0.25rem 0 0.5rem;
   border: 1px solid #dce4ea;
-  border-radius: 4px;
+  border-radius: 0.25rem;
   background: #f1f5f9;
   color: #334155;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 400;
 }
 
@@ -800,14 +802,14 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  height: 28px;
+  height: 1.75rem;
   min-height: 0;
-  padding: 0 6px;
+  padding: 0 0.375rem;
   border: 0;
-  border-radius: 4px;
+  border-radius: 0.25rem;
   background: transparent;
   color: var(--workspace-accent);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -826,13 +828,13 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding: 0 0.3125rem;
   border-radius: 999px;
   background: var(--workspace-accent);
   color: #fff;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   line-height: 1;
   flex-shrink: 0;
@@ -845,15 +847,15 @@
 }
 
 .workspace-shell .action-menu-trigger {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0.375rem;
   background: transparent;
   color: #64748b;
   cursor: pointer;
@@ -872,13 +874,13 @@
 
 .action-menu-dropdown {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 0.25rem);
   right: 0;
   z-index: 20;
-  min-width: 176px;
-  padding: 4px;
+  min-width: 11rem;
+  padding: 0.25rem;
   border: 1px solid var(--workspace-line);
-  border-radius: 8px;
+  border-radius: 0.5rem;
   background: #fff;
   box-shadow: 0 4px 16px #20303d1a;
 }
@@ -887,16 +889,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 0.5rem;
   width: 100%;
-  min-height: 36px;
-  padding: 8px 12px;
+  min-height: 2.25rem;
+  padding: 0.5rem 0.75rem;
   border: 0;
-  border-radius: 4px;
+  border-radius: 0.25rem;
   background: transparent;
   color: #20303d;
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -917,51 +919,62 @@
 }
 
 @media (max-width: 767px) {
-  .workspace-header { min-height: 54px; padding: 8px 16px; gap: 10px; }
-  .workspace-header .workspace-brand { font-size: 20px; flex: 0 0 auto; }
+  .workspace-header { min-height: 3.375rem; padding: 0.5rem 1rem; gap: 0.625rem; }
+  .workspace-header .workspace-brand { font-size: 1.25rem; flex: 0 0 auto; }
   .workspace-shell .workspace-account-controls .action-menu-trigger {
-    padding: 0 8px;
+    padding: 0 0.5rem;
   }
-  .workspace-body { display: block; min-height: calc(100svh - 54px); }
-  .workspace-sidebar { padding: 18px 14px; border-right: 0; background: #fff; }
+  .workspace-body { display: block; min-height: calc(100svh - 3.375rem); }
+  .workspace-sidebar { padding: 1.125rem 0.875rem; border-right: 0; background: #fff; }
   .workspace-sidebar .online-list-row {
     background: #f8fafb;
     border-color: var(--workspace-line);
-    min-height: 48px;
-    padding-top: 7px;
-    padding-bottom: 7px;
+    min-height: 3rem;
+    padding-top: 0.4375rem;
+    padding-bottom: 0.4375rem;
   }
   .workspace-body:not(.workspace-has-selection) .workspace-content { display: none; }
   .workspace-has-selection .workspace-sidebar { display: none; }
-  .workspace-content { padding: 18px 14px; }
+  .workspace-content { padding: 1.125rem 0.875rem; }
   .workspace-content .workspace-back { display: inline-block; }
-  .workspace-content .list-header { gap: 8px; }
-  .workspace-content .list-header h1 { font-size: 22px; }
-  .workspace-content .item-row { gap: 6px; flex-wrap: wrap; }
-  .workspace-content .item-heading-row { gap: 6px; }
+  .workspace-content .list-header { gap: 0.5rem; }
+  .workspace-content .list-header h1 { font-size: 1.375rem; }
+  .workspace-content .item-row { gap: 0.375rem; flex-wrap: wrap; }
+  .workspace-content .item-heading-row { gap: 0.375rem; }
 
   .workspace-content .item-entry-form input,
   .workspace-content .item-entry-form button {
-    height: 40px;
-    min-height: 40px;
-    padding-top: 6px;
-    padding-bottom: 6px;
+    height: 2.5rem;
+    min-height: 2.5rem;
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
     box-sizing: border-box;
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   .workspace-shell .undo-notice {
-    gap: 2px;
-    padding: 0 2px 0 5px;
-    font-size: 11px;
+    gap: 0.125rem;
+    padding: 0 0.125rem 0 0.3125rem;
+    font-size: 0.6875rem;
   }
 
   .workspace-shell .undo-action,
   .workspace-shell .undo-dismiss {
-    padding: 0 4px;
-    font-size: 12px;
+    padding: 0 0.25rem;
+    font-size: 0.75rem;
   }
-  .workspace-content .item-edit-description { flex-basis: 100px; }
-  .workspace-content .item-entry-form { gap: 6px; }
-  .workspace-content .item-entry-quantity, .workspace-content .item-edit-quantity { width: 48px; flex-basis: 48px; }
+  .workspace-content .item-edit-description { flex-basis: 6.25rem; }
+  .workspace-content .item-entry-form { gap: 0.375rem; }
+  .workspace-content .item-entry-quantity, .workspace-content .item-edit-quantity { width: 3rem; flex-basis: 3rem; }
+}
+
+/* Compact typography retains a readable desktop minimum. */
+@media (min-width: 768px) and (pointer: fine) {
+  .workspace-sidebar .online-list-row strong {
+    font-size: 1rem;
+  }
+
+  .auth-panel .online-list-row .list-row-kind {
+    font-size: 0.78125rem;
+  }
 }
