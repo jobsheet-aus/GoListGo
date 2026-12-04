@@ -1,7 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-
-const allowedBrowserOrigin =
-    "https://jslist.jobsheet.com.au";
+import { browserCors } from "../_shared/browserCors.ts";
 
 type HandoffAction =
     | "inspect"
@@ -36,35 +34,7 @@ type ActiveHandoff = {
     inviterDisplayName: string;
 };
 
-function corsHeaders(): Record<string, string> {
-    return {
-        "Access-Control-Allow-Origin":
-            allowedBrowserOrigin,
 
-        "Access-Control-Allow-Headers":
-            "authorization, x-client-info, apikey, content-type",
-
-        "Access-Control-Allow-Methods":
-            "POST, OPTIONS",
-
-        "Vary":
-            "Origin",
-    };
-}
-
-function jsonResponse(
-    body: unknown,
-    status = 200
-): Response {
-    return Response.json(
-        body,
-        {
-            status,
-            headers:
-                corsHeaders(),
-        }
-    );
-}
 
 function base64UrlTokenLooksValid(
     value: string
@@ -135,7 +105,7 @@ function fallbackDisplayName(
     email: string | null | undefined
 ): string {
     if (!email) {
-        return "A JSimpleList user";
+        return "A GoListGo user";
     }
 
     const localPart =
@@ -144,7 +114,7 @@ function fallbackDisplayName(
             .trim();
 
     if (!localPart) {
-        return "A JSimpleList user";
+        return "A GoListGo user";
     }
 
     return `${localPart.slice(0, 49)}@`;
@@ -257,7 +227,7 @@ async function resolveActiveHandoff(
             .toLowerCase()
     ) {
         console.error(
-            "JSimpleList handoff recipient mismatch"
+            "GoListGo handoff recipient mismatch"
         );
 
         return null;
@@ -385,16 +355,15 @@ Deno.serve(
     async (
         req: Request
     ) => {
-        const origin =
-            req.headers.get(
-                "Origin"
-            );
+        const { headers, allowed } = browserCors(req);
 
-        if (
-            origin &&
-            origin !== allowedBrowserOrigin
-        ) {
-            return jsonResponse(
+        const respond = (
+            body: unknown,
+            status = 200
+        ): Response => Response.json(body, { status, headers });
+
+        if (!allowed) {
+            return respond(
                 {
                     error:
                         "Origin not allowed",
@@ -403,25 +372,14 @@ Deno.serve(
             );
         }
 
-        if (
-            req.method === "OPTIONS"
-        ) {
-            return new Response(
-                null,
-                {
-                    status:
-                        204,
-
-                    headers:
-                        corsHeaders(),
-                }
-            );
+        if (req.method === "OPTIONS") {
+            return new Response(null, { status: 204, headers });
         }
 
         if (
             req.method !== "POST"
         ) {
-            return jsonResponse(
+            return respond(
                 {
                     error:
                         "Method not allowed",
@@ -450,7 +408,7 @@ Deno.serve(
             !serviceRoleKey ||
             !publishableKeysJson
         ) {
-            return jsonResponse(
+            return respond(
                 {
                     error:
                         "Server configuration error",
@@ -479,7 +437,7 @@ Deno.serve(
                 action !== "inspect" &&
                 action !== "join"
             ) {
-                return jsonResponse(
+                return respond(
                     {
                         error:
                             "Unsupported handoff action",
@@ -493,7 +451,7 @@ Deno.serve(
                     handoffToken
                 )
             ) {
-                return jsonResponse(
+                return respond(
                     {
                         state:
                             "invalid",
@@ -527,7 +485,7 @@ Deno.serve(
                 );
 
             if (!handoff) {
-                return jsonResponse(
+                return respond(
                     {
                         state:
                             "invalid",
@@ -539,7 +497,7 @@ Deno.serve(
             if (
                 action === "inspect"
             ) {
-                return jsonResponse(
+                return respond(
                     safeHandoffContext(
                         handoff
                     )
@@ -555,7 +513,7 @@ Deno.serve(
                 publishableKeys.default;
 
             if (!publishableKey) {
-                return jsonResponse(
+                return respond(
                     {
                         error:
                             "Server configuration error",
@@ -599,11 +557,11 @@ Deno.serve(
                 !tokenHash
             ) {
                 console.error(
-                    "JSimpleList handoff Auth bootstrap generation failed",
+                    "GoListGo handoff Auth bootstrap generation failed",
                     generatedLinkError
                 );
 
-                return jsonResponse(
+                return respond(
                     {
                         error:
                             "The invitation could not be prepared",
@@ -657,11 +615,11 @@ Deno.serve(
                 !session
             ) {
                 console.error(
-                    "JSimpleList handoff Auth bootstrap verification failed",
+                    "GoListGo handoff Auth bootstrap verification failed",
                     verificationError
                 );
 
-                return jsonResponse(
+                return respond(
                     {
                         error:
                             "The invitation could not be verified",
@@ -722,11 +680,11 @@ Deno.serve(
                     ""
             ) {
                 console.error(
-                    "JSimpleList handoff invitation acceptance failed",
+                    "GoListGo handoff invitation acceptance failed",
                     acceptanceError
                 );
 
-                return jsonResponse(
+                return respond(
                     {
                         error:
                             "The invitation could not be accepted",
@@ -740,7 +698,7 @@ Deno.serve(
              * existing database trigger. That consumes this handoff without
              * treating the token itself as membership authority.
              */
-            return jsonResponse(
+            return respond(
                 {
                     state:
                         "accepted",
@@ -763,11 +721,11 @@ Deno.serve(
             );
         } catch (error) {
             console.error(
-                "JSimpleList invitation handoff failed",
+                "GoListGo invitation handoff failed",
                 error
             );
 
-            return jsonResponse(
+            return respond(
                 {
                     error:
                         "Could not continue invitation",

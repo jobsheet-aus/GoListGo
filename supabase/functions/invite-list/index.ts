@@ -183,7 +183,7 @@ async function sendInvitationEmail(
                     "GoListGo",
                     `${invitation.sender_display_name} (${invitation.sender_email}) has invited you to join the following shared list:`,
                     invitation.list_name,
-                    "You can view and update shared lists using your browser or the GoListGo Android app.",
+                    "You can view and update shared lists from your computer, tablet or phone.",
                     `View invitation: ${url}`,
                     `Sign in using ${invitation.recipient_email} to accept the invitation.`,
                     `This invitation expires on ${expiry}.`,
@@ -205,13 +205,12 @@ async function sendInvitationEmail(
 
                         <p>
                             You can view and update shared lists
-                            using your browser or the GoListGo
-                            Android app.
+                            from your computer, tablet or phone.
                         </p>
 
                         <p style="margin:24px 0">
                             <a href="${safeUrl}"
-                               style="display:inline-block;padding:12px 18px;background:#1877c9;color:#ffffff;text-decoration:none;border-radius:6px">
+                               style="display:inline-block;padding:12px 18px;background:#087ea4;color:#ffffff;text-decoration:none;border-radius:6px">
                                 View invitation
                             </a>
                         </p>
