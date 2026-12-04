@@ -46,6 +46,11 @@ Deno.test("User receives a support reply notification", () => {
     );
 
     assertEquals(
+        email.reply_to,
+        "no-reply@reply.golistgo.net",
+    );
+
+    assertEquals(
         email.subject,
         "You have a new GoListGo support reply",
     );

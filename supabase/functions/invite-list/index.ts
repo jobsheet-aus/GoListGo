@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { EMAIL_IDENTITY } from "../_shared/emailIdentity.ts";
 
 import {
     type FirebaseServiceAccount,
@@ -174,7 +175,7 @@ async function sendInvitationEmail(
                     `${invitation.invitation_id}:${invitation.attempted_at}`,
             },
             body: JSON.stringify({
-                from: "GoListGo <notifications@golistgo.net>",
+                ...EMAIL_IDENTITY,
                 to: [invitation.recipient_email],
                 subject: "You've been invited to join a list on GoListGo",
 

@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { EMAIL_IDENTITY } from "../_shared/emailIdentity.ts";
 
 
 export type SupportEmailJob = {
@@ -9,7 +10,7 @@ export type SupportEmailJob = {
 };
 
 const APP_URL = "https://app.golistgo.net/";
-const SENDER = "GoListGo <notifications@golistgo.net>";
+
 
 export async function authorised(
     supplied: string | null,
@@ -58,7 +59,7 @@ export function buildEmail(job: SupportEmailJob) {
         "This is an automated notification. Please do not reply to this email.";
 
     return {
-        from: SENDER,
+        ...EMAIL_IDENTITY,
         to: [job.recipient_email],
         subject,
         text: [
