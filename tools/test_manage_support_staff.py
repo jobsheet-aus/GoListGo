@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import manage_support_staff as staff
+import supabase_management as management
 
 
 class SupportStaffTests(unittest.TestCase):
@@ -22,7 +23,7 @@ class SupportStaffTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            with patch.object(staff, "CREDENTIALS_FILE", path):
+            with patch.object(management, "CREDENTIALS_FILE", path):
                 self.assertEqual(
                     staff.load_access_token(),
                     "test-token",
@@ -33,7 +34,7 @@ class SupportStaffTests(unittest.TestCase):
             path = Path(directory) / ".env.local"
             path.write_text("OTHER_SETTING=value\n")
 
-            with patch.object(staff, "CREDENTIALS_FILE", path):
+            with patch.object(management, "CREDENTIALS_FILE", path):
                 with self.assertRaises(RuntimeError):
                     staff.load_access_token()
 
@@ -44,7 +45,7 @@ class SupportStaffTests(unittest.TestCase):
 
             path.write_text(project_ref + "\n")
 
-            with patch.object(staff, "PROJECT_REF_FILE", path):
+            with patch.object(management, "PROJECT_REF_FILE", path):
                 self.assertEqual(
                     staff.load_project_ref(),
                     project_ref,
@@ -55,7 +56,7 @@ class SupportStaffTests(unittest.TestCase):
             path = Path(directory) / "project-ref"
             path.write_text("invalid/project")
 
-            with patch.object(staff, "PROJECT_REF_FILE", path):
+            with patch.object(management, "PROJECT_REF_FILE", path):
                 with self.assertRaises(RuntimeError):
                     staff.load_project_ref()
 
