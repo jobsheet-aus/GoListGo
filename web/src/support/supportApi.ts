@@ -1,5 +1,27 @@
 import { supabase } from '../lib/supabase'
 
+export type SupportUnreadCounts = {
+  personal: number
+  staff: number
+}
+
+export async function getSupportUnreadCounts(): Promise<SupportUnreadCounts> {
+  const { data, error } = await supabase.rpc('get_support_unread_counts')
+
+  if (error) throw error
+
+  if (
+    !Number.isSafeInteger(data?.personal) ||
+    !Number.isSafeInteger(data?.staff) ||
+    data.personal < 0 ||
+    data.staff < 0
+  ) {
+    throw new Error('Invalid support unread counts')
+  }
+
+  return data
+}
+
 export type SupportAccess = {
   is_staff: boolean
   restricted: boolean

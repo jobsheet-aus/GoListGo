@@ -12,6 +12,7 @@ import type {
   SupportAccess,
   SupportThread,
   SupportMessage,
+  SupportUnreadCounts,
 } from './supportApi'
 import './Support.css'
 
@@ -19,6 +20,8 @@ type Props = {
   accountId: string
   getAccountGeneration: () => number
   isCurrentAccount: (account: string, generation: number) => boolean
+  unreadCounts: SupportUnreadCounts
+  onUnreadChanged: () => Promise<void>
   onDone: () => void
 }
 
@@ -59,6 +62,8 @@ export function Support({
   accountId,
   getAccountGeneration,
   isCurrentAccount,
+  unreadCounts,
+  onUnreadChanged,
   onDone,
 }: Props) {
   const [access, setAccess] = useState<SupportAccess | null>(null)
@@ -71,7 +76,10 @@ export function Support({
   const [body, setBody] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{
+    message: string
+    error: boolean
+  } | null>(null)
   const [loadError, setLoadError] = useState('')
 
   const pending = useRef(false)
@@ -135,6 +143,8 @@ export function Support({
       setSelectedId(threadId)
       setMessages(correspondence)
 
+      void onUnreadChanged()
+
       return true
     } catch (error) {
       if (!current()) return false
@@ -152,7 +162,7 @@ export function Support({
     } finally {
       if (current()) setLoading(false)
     }
-  }, [accountId, getAccountGeneration, isCurrentAccount])
+  }, [accountId, getAccountGeneration, isCurrentAccount, onUnreadChanged])
 
   useEffect(() => {
     const instance = ++lifetime.current
@@ -189,7 +199,7 @@ export function Support({
     setCreating(false)
     setSubject('')
     setBody('')
-    setNotice('')
+    setNotice(null)
   }
 
   function switchView(nextStaffView: boolean) {
@@ -250,7 +260,7 @@ export function Support({
 
     pending.current = true
     setBusy(true)
-    setNotice('')
+    setNotice(null)
 
     try {
       const threadId = await write()
@@ -258,19 +268,28 @@ export function Support({
       if (!current()) return
 
       resetComposer()
-      setNotice(successMessage)
+      setNotice({
+        message: successMessage,
+        error: false,
+      })
 
       const refreshed = await refresh(staffView, threadId)
 
       if (current() && !refreshed) {
-        setNotice('Saved, but could not refresh correspondence')
+        setNotice({
+          message: 'Saved, but could not refresh correspondence',
+          error: true,
+        })
       }
     } catch (error) {
       if (current()) {
-        setNotice(describeError(
-          error,
-          'Could not confirm the operation. You can safely retry the same submission',
-        ))
+        setNotice({
+          message: describeError(
+            error,
+            'Could not confirm the operation. Refresh before trying again',
+          ),
+          error: true,
+        })
       }
     } finally {
       pending.current = false
@@ -392,6 +411,14 @@ export function Support({
               onClick={() => switchView(false)}
             >
               My enquiries
+              {unreadCounts.personal > 0 && (
+                <span
+                  className="unread-count"
+                  aria-label={`${unreadCounts.personal} unread enquiries`}
+                >
+                  {unreadCounts.personal}
+                </span>
+              )}
             </button>
 
             <button
@@ -402,6 +429,14 @@ export function Support({
               onClick={() => switchView(true)}
             >
               Support administration
+              {unreadCounts.staff > 0 && (
+                <span
+                  className="unread-count"
+                  aria-label={`${unreadCounts.staff} unread enquiries`}
+                >
+                  {unreadCounts.staff}
+                </span>
+              )}
             </button>
           </div>
         )}
@@ -674,7 +709,12 @@ export function Support({
         )}
 
         {notice && (
-          <p className="message" role="status">{notice}</p>
+          <p
+            className={notice.error ? 'message' : 'secondary'}
+            role={notice.error ? 'alert' : 'status'}
+          >
+            {notice.message}
+          </p>
         )}
       </section>
     </main>

@@ -5,6 +5,7 @@ type MenuAction = {
   onSelect: () => void
   disabled?: boolean
   destructive?: boolean
+  unreadCount?: number
 }
 
 type ActionMenuProps = {
@@ -12,6 +13,7 @@ type ActionMenuProps = {
   actions: MenuAction[]
   disabled?: boolean
   icon?: 'more' | 'account'
+  unreadCount?: number
 }
 
 export function ActionMenu({
@@ -19,6 +21,7 @@ export function ActionMenu({
   actions,
   disabled = false,
   icon = 'more',
+  unreadCount = 0,
 }: ActionMenuProps) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -63,8 +66,8 @@ export function ActionMenu({
         ref={triggerRef}
         type="button"
         className="action-menu-trigger"
-        aria-label={label}
-        title={label}
+        aria-label={unreadCount > 0 ? `${label}, ${unreadCount} unread enquiries` : label}
+        title={unreadCount > 0 ? `${label}, ${unreadCount} unread enquiries` : label}
         aria-expanded={open && !disabled}
         disabled={disabled}
         onClick={() => setOpen(current => !current)}
@@ -97,6 +100,12 @@ export function ActionMenu({
         {icon === 'account' && (
           <span className="action-menu-trigger-label">{label}</span>
         )}
+
+        {unreadCount > 0 && (
+          <span className="unread-count" aria-hidden="true">
+            {unreadCount}
+          </span>
+        )}
       </button>
 
       {open && !disabled && (
@@ -114,6 +123,15 @@ export function ActionMenu({
               }}
             >
               {action.label}
+
+              {!!action.unreadCount && action.unreadCount > 0 && (
+                <span
+                  className="unread-count"
+                  aria-label={`${action.unreadCount} unread enquiries`}
+                >
+                  {action.unreadCount}
+                </span>
+              )}
             </button>
           ))}
         </div>

@@ -14,6 +14,7 @@ import { OwnerSharing } from './sharing/OwnerSharing'
 import { BlockedSenders } from './sharing/BlockedSenders'
 import { AccountSettings } from './auth/AccountSettings'
 import { Support } from './support/Support'
+import { useSupportUnread } from './support/useSupportUnread'
 import { ProfileSetup } from './auth/ProfileSetup'
 import { useProfileSetup } from './auth/useProfileSetup'
 import { ActionMenu } from './components/ActionMenu'
@@ -97,6 +98,13 @@ function App() {
     accountId: session?.user.id ?? null,
     accountEpoch, accountRevision, getAccountGeneration, isCurrentAccount, loadOnlineLists,
   })
+
+  const supportUnread = useSupportUnread(
+    session?.user.id ?? null,
+    accountEpoch,
+    getAccountGeneration,
+    isCurrentAccount,
+  )
 
   // One write at a time in the current view; navigation invalidates its UI result.
   async function runMutation(
@@ -569,6 +577,8 @@ function App() {
         accountId={session.user.id}
         getAccountGeneration={getAccountGeneration}
         isCurrentAccount={isCurrentAccount}
+        unreadCounts={supportUnread.counts}
+        onUnreadChanged={supportUnread.refresh}
         onDone={() => setSupportOpen(false)}
       />
     )
@@ -685,6 +695,7 @@ function App() {
             key={`${session.user.id}:${accountEpoch}`}
             label="Account"
             icon="account"
+            unreadCount={supportUnread.total}
             disabled={busy || mutationBusy || listCreating || snapshotLoading}
             actions={[
               {
@@ -709,6 +720,7 @@ function App() {
               },
               {
                 label: 'Support',
+                unreadCount: supportUnread.total,
                 onSelect: () => {
                   setAccountSettingsOpen(false)
                   setBlockedSendersOpen(false)

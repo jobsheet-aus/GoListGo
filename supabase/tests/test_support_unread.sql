@@ -84,6 +84,11 @@ begin
         raise exception 'New enquiry did not appear unread';
     end if;
 
+    if jsimplelist.get_support_unread_counts()
+        is distinct from '{"personal":0,"staff":1}'::jsonb then
+        raise exception 'Incorrect administrative unread count';
+    end if;
+
     perform jsimplelist.get_support_messages(
         f.thread_id,
         true
@@ -98,6 +103,11 @@ begin
 
     if unread is distinct from false then
         raise exception 'Opening enquiry did not record reads';
+    end if;
+
+    if jsimplelist.get_support_unread_counts()
+        is distinct from '{"personal":0,"staff":0}'::jsonb then
+        raise exception 'Read enquiry remained in unread counts';
     end if;
 
     raise notice 'PASS: initial unread state and read acknowledgement';
@@ -124,6 +134,11 @@ begin
         true
     );
 
+    if jsimplelist.get_support_unread_counts()
+        is distinct from '{"personal":0,"staff":0}'::jsonb then
+        raise exception 'Second administrator read count not cleared';
+    end if;
+
     raise notice 'PASS: independent administrator read states';
 
     perform jsimplelist.send_support_message(
@@ -149,6 +164,11 @@ begin
         raise exception 'Support reply did not appear unread';
     end if;
 
+    if jsimplelist.get_support_unread_counts()
+        is distinct from '{"personal":1,"staff":0}'::jsonb then
+        raise exception 'Incorrect personal unread count';
+    end if;
+
     perform jsimplelist.get_support_messages(
         f.thread_id,
         false
@@ -168,6 +188,11 @@ begin
 
     if unread is distinct from false then
         raise exception 'Support reply remained unread';
+    end if;
+
+    if jsimplelist.get_support_unread_counts()
+        is distinct from '{"personal":0,"staff":0}'::jsonb then
+        raise exception 'Personal unread count not cleared';
     end if;
 
     raise notice 'PASS: user reply acknowledgement and repeated retrieval';
@@ -274,7 +299,13 @@ begin
         null;
     end;
 
+    if jsimplelist.get_support_unread_counts()
+        is distinct from '{"personal":0,"staff":0}'::jsonb then
+        raise exception 'Unrelated account received unread counts';
+    end if;
+
     raise notice 'PASS: unread correspondence access isolation';
+    raise notice 'PASS: authoritative support unread counts';
 end;
 $$;
 

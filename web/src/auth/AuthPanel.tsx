@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import type { useAuth } from './useAuth'
 
 type AuthPanelProps = Pick<ReturnType<typeof useAuth>,
@@ -9,6 +10,14 @@ export function AuthPanel({
   authReady, authStep, email, code, busy, message,
   setEmail, setCode, requestOtp, verifyOtp, useAnotherEmail, invitationSignIn,
 }: AuthPanelProps) {
+  const codeInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (authReady && authStep !== 'email' && !busy) {
+      codeInputRef.current?.focus()
+    }
+  }, [authReady, authStep, busy])
+
   if (!authReady) {
     return (
       <main className="app-shell">
@@ -71,6 +80,7 @@ export function AuthPanel({
 
             <input
               id="code"
+              ref={codeInputRef}
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
