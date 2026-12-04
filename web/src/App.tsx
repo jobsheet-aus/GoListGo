@@ -12,6 +12,7 @@ import { useInvitations } from './sharing/useInvitations'
 import { readInvitationLink } from './sharing/invitationLink'
 import { OwnerSharing } from './sharing/OwnerSharing'
 import { BlockedSenders } from './sharing/BlockedSenders'
+import { AccountSettings } from './auth/AccountSettings'
 import { ActionMenu } from './components/ActionMenu'
 import './App.css'
 
@@ -19,6 +20,7 @@ function App() {
   const [message, setMessage] = useState('')
   const [sharingOpen, setSharingOpen] = useState(false)
   const [blockedSendersOpen, setBlockedSendersOpen] = useState(false)
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
   const [invitationLink, setInvitationLink] = useState(() =>
     readInvitationLink(window.location.pathname, window.location.search))
 
@@ -65,6 +67,7 @@ function App() {
   }, [])
 
   const resetAccountUi = useCallback(() => {
+    setAccountSettingsOpen(false)
     setBlockedSendersOpen(false)
     setListCreating(false)
     setCreatingList(false)
@@ -499,7 +502,18 @@ function App() {
 
   let workspace = null
 
-  if (blockedSendersOpen) {
+  if (accountSettingsOpen) {
+    workspace = (
+      <AccountSettings
+        key={`${session.user.id}:${accountEpoch}`}
+        accountId={session.user.id}
+        email={session.user.email ?? ''}
+        getAccountGeneration={getAccountGeneration}
+        isCurrentAccount={isCurrentAccount}
+        onDone={() => setAccountSettingsOpen(false)}
+      />
+    )
+  } else if (blockedSendersOpen) {
     workspace = (
       <BlockedSenders
         key={`${session.user.id}:${accountEpoch}`}
@@ -579,6 +593,7 @@ function App() {
   }
 
   function showMyLists() {
+    setAccountSettingsOpen(false)
     setBlockedSendersOpen(false)
     setSharingOpen(false)
     closeOnlineList()
@@ -594,7 +609,6 @@ function App() {
           <span>GoListGo</span>
         </button>
         <div className="workspace-account-controls">
-          <span className="workspace-account" title={session.user.email}>{session.user.email}</span>
           <ActionMenu
             key={`${session.user.id}:${accountEpoch}`}
             label="Account"
@@ -602,8 +616,18 @@ function App() {
             disabled={busy || mutationBusy || listCreating || snapshotLoading}
             actions={[
               {
+                label: 'Account settings',
+                onSelect: () => {
+                  setBlockedSendersOpen(false)
+                  setAccountSettingsOpen(true)
+                },
+              },
+              {
                 label: 'Blocked senders',
-                onSelect: () => setBlockedSendersOpen(true),
+                onSelect: () => {
+                  setAccountSettingsOpen(false)
+                  setBlockedSendersOpen(true)
+                },
               },
               {
                 label: 'Refresh lists',
@@ -620,7 +644,11 @@ function App() {
       <div className={`workspace-body${workspace ? ' workspace-has-selection' : ''}`}>
         <aside className="workspace-sidebar" aria-label="My lists">
       <MyLists
-        selectedListId={blockedSendersOpen ? undefined : selectedSnapshot?.list?.id}
+        selectedListId={
+          accountSettingsOpen || blockedSendersOpen
+            ? undefined
+            : selectedSnapshot?.list?.id
+        }
         invitations={(
           <PendingInvitations
             key={session.user.id}
@@ -643,6 +671,7 @@ function App() {
         reorderPersonalLists={reorderPersonalLists}
         snapshotLoading={snapshotLoading || mutationBusy}
         openOnlineList={async id => {
+          setAccountSettingsOpen(false)
           setBlockedSendersOpen(false)
           setSharingOpen(false)
           await openOnlineList(id)

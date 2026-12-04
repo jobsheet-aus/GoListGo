@@ -443,7 +443,7 @@
   min-height: 60px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 20px;
   padding: 10px 24px;
   border-bottom: 1px solid var(--workspace-line);
@@ -471,17 +471,29 @@
 .workspace-account-controls {
   display: flex;
   align-items: center;
-  gap: 12px;
   min-width: 0;
 }
 
-.workspace-account {
+.workspace-header .workspace-brand {
+  flex: 0 0 206px;
+}
+
+.workspace-shell .workspace-account-controls .action-menu-trigger {
+  width: auto;
+  padding: 0 10px;
+  gap: 8px;
   color: var(--workspace-muted);
   font-size: 13px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 600;
+}
+
+.workspace-account-controls .action-menu-trigger svg {
+  color: var(--workspace-accent);
+}
+
+.workspace-shell .workspace-account-controls .action-menu-dropdown {
+  left: 0;
+  right: auto;
 }
 
 .workspace-body {
@@ -628,6 +640,35 @@
   box-shadow: inset 0 -2px 0 var(--workspace-accent);
 }
 
+.account-settings-field,
+.account-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.account-settings-field label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.account-settings-field p {
+  margin: 0;
+}
+
+.account-settings-email {
+  overflow-wrap: anywhere;
+}
+
+.account-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.workspace-shell .account-settings-actions button {
+  width: auto;
+}
+
 .workspace-shell .undo-notice {
   display: flex;
   align-items: center;
@@ -756,8 +797,10 @@
 
 @media (max-width: 767px) {
   .workspace-header { min-height: 54px; padding: 8px 16px; gap: 10px; }
-  .workspace-brand { font-size: 20px; }
-  .workspace-account { font-size: 11px; }
+  .workspace-header .workspace-brand { font-size: 20px; flex: 0 0 auto; }
+  .workspace-shell .workspace-account-controls .action-menu-trigger {
+    padding: 0 8px;
+  }
   .workspace-body { display: block; min-height: calc(100svh - 54px); }
   .workspace-sidebar { padding: 18px 14px; border-right: 0; background: #fff; }
   .workspace-sidebar .online-list-row { background: #f8fafb; border-color: var(--workspace-line); }

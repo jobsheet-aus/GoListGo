@@ -93,6 +93,10 @@ export function ActionMenu({
             </>
           )}
         </svg>
+
+        {icon === 'account' && (
+          <span className="action-menu-trigger-label">{label}</span>
+        )}
       </button>
 
       {open && !disabled && (
