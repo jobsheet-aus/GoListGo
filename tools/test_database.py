@@ -498,6 +498,125 @@ def test_concurrent_personal_order():
     print('PASS: concurrent personal list ordering', flush=True)
 
 
+def test_concurrent_support_submission():
+    """Concurrent enquiries must respect the same account-wide limit."""
+    import json
+    from threading import Barrier
+    from concurrent.futures import ThreadPoolExecutor
+
+    owner = str(uuid.uuid4())
+
+    sql(DB, query=(
+        "INSERT INTO auth.users(id,email,email_confirmed_at) "
+        f"VALUES ('{owner}','{owner}@example.invalid',now())"
+    ))
+
+    claims = json.dumps({'sub': owner})
+    identity = (
+        "SET ROLE authenticated; "
+        f"SET request.jwt.claims = '{claims}'; "
+    )
+
+    # Establish the database-defined limit without hardcoding its value.
+    args = [
+        'psql', '-X', '-w', '-h', HOST, '-p', PORT,
+        '-U', 'postgres', '-d', DB,
+        '-v', 'ON_ERROR_STOP=1', '-Atq',
+    ]
+
+    accepted = []
+
+    for _ in range(100):
+        result = subprocess.run(
+            args + ['-c', identity + (
+                "SELECT jsimplelist.create_support_thread("
+                "'Rate limit fixture','Initial message');"
+            )],
+            env=ENV,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+
+        if result.returncode != 0:
+            if 'Daily new enquiry limit reached' not in result.stderr:
+                raise RuntimeError(result.stderr)
+            break
+
+        accepted.append(str(uuid.UUID(result.stdout.strip())))
+    else:
+        raise RuntimeError('No effective new enquiry limit detected')
+
+    if not accepted:
+        raise RuntimeError('Support enquiry creation failed')
+
+    # Age one enquiry beyond the rolling window, leaving one slot.
+    sql(DB, query=(
+        "UPDATE jsimplelist_private.support_threads "
+        "SET created_at = clock_timestamp() - interval '25 hours' "
+        f"WHERE id = '{accepted[0]}'"
+    ))
+
+    barrier = Barrier(2)
+
+    def request():
+        barrier.wait(timeout=10)
+
+        return subprocess.run(
+            args + ['-c', identity + (
+                "SELECT jsimplelist.create_support_thread("
+                "'Concurrent enquiry','Concurrent message');"
+            )],
+            env=ENV,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(request)
+        second = pool.submit(request)
+
+        results = [
+            first.result(timeout=35),
+            second.result(timeout=35),
+        ]
+
+    successful = [r for r in results if r.returncode == 0]
+    rejected = [r for r in results if r.returncode != 0]
+
+    if len(successful) != 1 or len(rejected) != 1:
+        raise RuntimeError(
+            f'Concurrent support submission limit failed: {results}'
+        )
+
+    if 'Daily new enquiry limit reached' not in rejected[0].stderr:
+        raise RuntimeError(
+            'Unexpected support submission rejection: '
+            + rejected[0].stderr
+        )
+
+    uuid.UUID(successful[0].stdout.strip())
+
+    saved = int(sql(
+        DB,
+        query=(
+            "SELECT count(*) "
+            "FROM jsimplelist_private.support_threads "
+            f"WHERE owner_id = '{owner}' "
+            "AND created_at > clock_timestamp() - interval '24 hours'"
+        ),
+        capture=True,
+    ).strip())
+
+    if saved != len(accepted):
+        raise RuntimeError(
+            'Concurrent submissions exceeded the enquiry limit'
+        )
+
+    print('PASS: concurrent support submission', flush=True)
+
+
 def main():
     # Never run against the ordinary development server or an arbitrary PG target.
     path = sql('postgres', query='SHOW data_directory', capture=True).strip()
@@ -523,6 +642,7 @@ def main():
         test_concurrent_revocation()
         test_concurrent_invitation_sending()
         test_concurrent_personal_order()
+        test_concurrent_support_submission()
         print('PASS: database migrations and regression tests')
     finally:
         sql('postgres', query=f'DROP DATABASE {DB}')
