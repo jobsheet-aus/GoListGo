@@ -124,6 +124,80 @@ export function useAuth(
     )
   }
 
+  async function deleteAccount(expectedAccountId: string): Promise<string | null> {
+    if (operationPending.current || session?.user.id !== expectedAccountId) {
+      return 'Account is no longer available'
+    }
+
+    operationPending.current = true
+    setBusy(true)
+    setMessage('')
+
+    try {
+      const { data: current, error: sessionError } =
+        await supabase.auth.getSession()
+
+      if (sessionError || current.session?.user.id !== expectedAccountId) {
+        return 'Account has changed. Sign in again before deleting your account'
+      }
+
+      const { data, error } = await supabase.functions.invoke('delete-account', {
+        headers: {
+          Authorization: `Bearer ${current.session.access_token}`,
+        },
+        body: {},
+      })
+
+      if (error) {
+        const context = (error as { context?: unknown }).context
+
+        if (context instanceof Response) {
+          const result = await context.json().catch(() => null)
+
+          if (result?.code === 'ACCOUNT_REMOVAL_INCOMPLETE') {
+            return 'Your online data was deleted, but account removal could not be confirmed. You can retry account deletion'
+          }
+        }
+
+        return 'Could not confirm account deletion. Some data may have been removed'
+      }
+
+      if (data?.deleted !== true) {
+        return 'Could not confirm account deletion'
+      }
+
+      const { data: latest, error: latestError } =
+        await supabase.auth.getSession()
+
+      if (latestError) {
+        return 'Account deleted, but session cleanup could not be confirmed. Please sign out'
+      }
+
+      if (latest.session?.user.id === expectedAccountId) {
+        const { error: signOutError } =
+          await supabase.auth.signOut({ scope: 'local' })
+
+        if (signOutError) {
+          return 'Account deleted, but session cleanup failed. Please sign out'
+        }
+      } else if (latest.session) {
+        return null
+      }
+
+      setAuthStep('email')
+      setEmail('')
+      setCode('')
+      setMessage('Your GoListGo account has been deleted')
+
+      return null
+    } catch {
+      return 'Could not confirm account deletion. Some data may have been removed'
+    } finally {
+      operationPending.current = false
+      setBusy(false)
+    }
+  }
+
   function useAnotherEmail() {
     if (operationPending.current) return
 
@@ -134,6 +208,6 @@ export function useAuth(
 
   return {
     session, authReady, authStep, email, code, busy, message,
-    setEmail, setCode, requestOtp, verifyOtp, signOut, useAnotherEmail,
+    setEmail, setCode, requestOtp, verifyOtp, signOut, deleteAccount, useAnotherEmail,
   }
 }

@@ -80,7 +80,7 @@ function App() {
     closeOnlineList, loadOnlineLists, openOnlineList,
     getAccountGeneration, isCurrentAccount, accountRevision, accountEpoch, reconcileAccount,
   } = useOnlineLists(resetListEditing, resetAccountUi, setMessage)
-  const { session, authReady, busy, signOut, message: authMessage } = auth
+  const { session, authReady, busy, signOut, deleteAccount, message: authMessage } = auth
   const invitationState = useInvitations({
     accountId: session?.user.id ?? null,
     accountEpoch, accountRevision, getAccountGeneration, isCurrentAccount, loadOnlineLists,
@@ -92,7 +92,7 @@ function App() {
     write: () => PromiseLike<{ error: unknown }>,
     afterSave: (isCurrent: () => boolean) => Promise<void>,
   ) {
-    if (!session) return
+    if (!session || busy) return
     const account = session.user.id
     const generation = getAccountGeneration()
     if (!isCurrentAccount(account, generation)) return
@@ -511,6 +511,7 @@ function App() {
         getAccountGeneration={getAccountGeneration}
         isCurrentAccount={isCurrentAccount}
         onDone={() => setAccountSettingsOpen(false)}
+        deleteAccount={deleteAccount}
       />
     )
   } else if (blockedSendersOpen) {
@@ -669,7 +670,7 @@ function App() {
         setNewListKind={setNewListKind}
         onlineLists={onlineLists}
         reorderPersonalLists={reorderPersonalLists}
-        snapshotLoading={snapshotLoading || mutationBusy}
+        snapshotLoading={snapshotLoading || mutationBusy || busy}
         openOnlineList={async id => {
           setAccountSettingsOpen(false)
           setBlockedSendersOpen(false)
