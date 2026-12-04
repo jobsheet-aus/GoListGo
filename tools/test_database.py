@@ -617,6 +617,210 @@ def test_concurrent_support_submission():
     print('PASS: concurrent support submission', flush=True)
 
 
+def test_concurrent_support_email_claims():
+    """Competing email workers must not claim the same job."""
+    import json
+    from threading import Barrier
+    from concurrent.futures import ThreadPoolExecutor
+
+    owner, staff = (str(uuid.uuid4()) for _ in range(2))
+
+    sql(DB, query=(
+        "INSERT INTO auth.users(id,email,email_confirmed_at) VALUES "
+        f"('{owner}','{owner}@example.invalid',now()),"
+        f"('{staff}','{staff}@example.invalid',now()); "
+        "INSERT INTO jsimplelist_private.support_staff(user_id) "
+        f"VALUES ('{staff}');"
+    ))
+
+    try:
+        claims = json.dumps({'sub': owner})
+
+        thread_id = sql(DB, query=(
+            "SET ROLE authenticated; "
+            f"SET request.jwt.claims = '{claims}'; "
+            "SELECT jsimplelist.create_support_thread("
+            "'Concurrent delivery test','Initial message');"
+        ), capture=True).strip()
+
+        uuid.UUID(thread_id)
+
+        expected = json.loads(sql(DB, query=(
+            "SELECT coalesce(jsonb_agg(o.id), '[]'::jsonb) "
+            "FROM jsimplelist_private.support_email_outbox o "
+            "JOIN jsimplelist_private.support_messages m "
+            "ON m.id = o.message_id "
+            f"WHERE m.thread_id = '{thread_id}';"
+        ), capture=True).strip())
+
+        if not expected:
+            raise RuntimeError('Support email fixture was not queued')
+
+        barrier = Barrier(2)
+
+        def claim():
+            barrier.wait(timeout=10)
+
+            result = sql(DB, query=(
+                "SET ROLE service_role; "
+                "SELECT coalesce(jsonb_agg(j), '[]'::jsonb) "
+                "FROM jsimplelist.claim_support_email_jobs() j;"
+            ), capture=True)
+
+            return json.loads(result.strip())
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(claim)
+            second = pool.submit(claim)
+
+            results = [
+                first.result(timeout=30),
+                second.result(timeout=30),
+            ]
+
+        claimed = [
+            job['job_id']
+            for batch in results
+            for job in batch
+        ]
+
+        if len(claimed) != len(set(claimed)):
+            raise RuntimeError(
+                'Concurrent workers claimed duplicate email jobs'
+            )
+
+        if not set(expected).issubset(claimed):
+            raise RuntimeError(
+                'Concurrent workers failed to claim expected jobs'
+            )
+
+        for batch in results:
+            for job in batch:
+                job_id = str(uuid.UUID(job['job_id']))
+                token = str(uuid.UUID(job['delivery_token']))
+
+                result = sql(DB, query=(
+                    "SET ROLE service_role; "
+                    "SELECT jsimplelist.finish_support_email_job("
+                    f"'{job_id}','{token}',true);"
+                ), capture=True).strip()
+
+                if result != 't':
+                    raise RuntimeError(
+                        'Valid concurrent claim could not be completed'
+                    )
+
+        print('PASS: concurrent support email claims', flush=True)
+
+    finally:
+        sql(DB, query=(
+            "DELETE FROM auth.users "
+            f"WHERE id IN ('{owner}','{staff}');"
+        ))
+
+
+def test_concurrent_support_email_claims():
+    """Competing email workers must not claim the same job."""
+    import json
+    from threading import Barrier
+    from concurrent.futures import ThreadPoolExecutor
+
+    owner, staff = (str(uuid.uuid4()) for _ in range(2))
+
+    sql(DB, query=(
+        "INSERT INTO auth.users(id,email,email_confirmed_at) VALUES "
+        f"('{owner}','{owner}@example.invalid',now()),"
+        f"('{staff}','{staff}@example.invalid',now()); "
+        "INSERT INTO jsimplelist_private.support_staff(user_id) "
+        f"VALUES ('{staff}');"
+    ))
+
+    try:
+        claims = json.dumps({'sub': owner})
+
+        thread_id = sql(DB, query=(
+            "SET ROLE authenticated; "
+            f"SET request.jwt.claims = '{claims}'; "
+            "SELECT jsimplelist.create_support_thread("
+            "'Concurrent delivery test','Initial message');"
+        ), capture=True).strip()
+
+        uuid.UUID(thread_id)
+
+        expected = json.loads(sql(DB, query=(
+            "SELECT coalesce(jsonb_agg(o.id), '[]'::jsonb) "
+            "FROM jsimplelist_private.support_email_outbox o "
+            "JOIN jsimplelist_private.support_messages m "
+            "ON m.id = o.message_id "
+            f"WHERE m.thread_id = '{thread_id}';"
+        ), capture=True).strip())
+
+        if not expected:
+            raise RuntimeError('Support email fixture was not queued')
+
+        barrier = Barrier(2)
+
+        def claim():
+            barrier.wait(timeout=10)
+
+            result = sql(DB, query=(
+                "SET ROLE service_role; "
+                "SELECT coalesce(jsonb_agg(j), '[]'::jsonb) "
+                "FROM jsimplelist.claim_support_email_jobs() j;"
+            ), capture=True)
+
+            return json.loads(result.strip())
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(claim)
+            second = pool.submit(claim)
+
+            results = [
+                first.result(timeout=30),
+                second.result(timeout=30),
+            ]
+
+        claimed = [
+            job['job_id']
+            for batch in results
+            for job in batch
+        ]
+
+        if len(claimed) != len(set(claimed)):
+            raise RuntimeError(
+                'Concurrent workers claimed duplicate email jobs'
+            )
+
+        if not set(expected).issubset(claimed):
+            raise RuntimeError(
+                'Concurrent workers failed to claim expected jobs'
+            )
+
+        for batch in results:
+            for job in batch:
+                job_id = str(uuid.UUID(job['job_id']))
+                token = str(uuid.UUID(job['delivery_token']))
+
+                result = sql(DB, query=(
+                    "SET ROLE service_role; "
+                    "SELECT jsimplelist.finish_support_email_job("
+                    f"'{job_id}','{token}',true);"
+                ), capture=True).strip()
+
+                if result != 't':
+                    raise RuntimeError(
+                        'Valid concurrent claim could not be completed'
+                    )
+
+        print('PASS: concurrent support email claims', flush=True)
+
+    finally:
+        sql(DB, query=(
+            "DELETE FROM auth.users "
+            f"WHERE id IN ('{owner}','{staff}');"
+        ))
+
+
 def main():
     # Never run against the ordinary development server or an arbitrary PG target.
     path = sql('postgres', query='SHOW data_directory', capture=True).strip()
@@ -643,6 +847,7 @@ def main():
         test_concurrent_invitation_sending()
         test_concurrent_personal_order()
         test_concurrent_support_submission()
+        test_concurrent_support_email_claims()
         print('PASS: database migrations and regression tests')
     finally:
         sql('postgres', query=f'DROP DATABASE {DB}')
