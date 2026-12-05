@@ -2,7 +2,7 @@
 
 This document records significant user-facing changes to GoListGo (formerly JSimpleList).
 
-## Browser-first relaunch - Release preparation
+## Browser-first relaunch - 5 December 2026
 
 ### Browser application
 
@@ -14,6 +14,13 @@ This document records significant user-facing changes to GoListGo (formerly JSim
 - Account settings and required display names
 - Permanent account deletion
 - Account-safe asynchronous reconciliation
+- Independent realtime identity for each browser instance
+- Corrected bulk completion undo against hosted database behaviour
+- Centralised semantic feedback and consistent success, warning and error presentation
+- Compact desktop workspace with independently scaled secondary and authentication interfaces
+- Consistent action menu typography and component styling
+- Shopping as the default new-list type
+- Mobile authentication positioning and appropriate keyboard input attributes
 
 ### Invitations and sharing
 
@@ -25,6 +32,10 @@ This document records significant user-facing changes to GoListGo (formerly JSim
 - Sender blocking and unblocking
 - Server-enforced sending limits and expiry
 - Verified sender and recipient authority
+- Dedicated invitation workspace with compact navigation
+- Simplified invitation email presentation and date-only expiry display
+- Retirement of obsolete invitation-handoff authentication
+- Immediate realtime membership withdrawal
 
 ### Support
 
@@ -57,9 +68,19 @@ This document records significant user-facing changes to GoListGo (formerly JSim
 - New Google Play listing remains outstanding
 - Local-only data does not automatically migrate
 
-Public browser deployment and production acceptance remain
-outstanding. Historical releases below retain their original
-product and infrastructure references.
+The public website and browser application are deployed.
+Desktop and mobile browser production acceptance was completed
+on 5 December 2026.
+
+Practical verification included authentication, list operations,
+ordering, undo, independent-account sharing, realtime updates,
+membership withdrawal, wrong-account invitation handling,
+support and account deletion.
+
+Native Android replacement workflow alignment remains outstanding.
+
+Historical releases below retain their original product and
+infrastructure references.
 
 ## 2.1 — 12 October 2026
 

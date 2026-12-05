@@ -19,35 +19,81 @@ RELAUNCH CHECKPOINT - 29 NOVEMBER 2026
 - Firebase: new Android registration in existing project; shared configuration at app/google-services.json. Legacy registrations retained. Notification delivery and verified App Links require further end-to-end testing.
 - No separately installed debug application is required for routine development. Use release install to update the official new application with our app-signing key. Debug-signed builds must not replace it.
 - Signed APK and AAB built and verified against distinct RSA 4096 certificates; local installation and ordinary application functionality tested successfully. Play-to-local and local-to-Play update interoperability remain unverified.
-- Local repo and GitHub repo renamed; release doctor and eight regression tests passed after relocation. Hosted Git integrations have not yet been verified.
+- Local repo and GitHub repo renamed; release doctor and eight regression tests passed after relocation. Hosted Git integrations were subsequently verified during browser release.
 - Approved Play artwork and high-resolution master retained under branding/. Current adaptive icon needs a visual review before changing its safe-area scale.
 - Signing passwords are read automatically from external credentials. Shared encrypted recovery vault creation, extraction, integrity and empty-password rejection were verified. See docs/operations/android-release.md. Keep an independent encrypted backup and master password record; older vaults may be insecure and need review.
 - Temporary migration scripts removed. Historical drag_before_rework.patch is archived under backups/development and excluded from Git.
 
-BROWSER RELEASE CHECKPOINT - 4 DECEMBER 2026
+BROWSER RELEASE CHECKPOINT - 5 DECEMBER 2026
 --------------------------------------------
-- Browser implementation complete for initial release.
-- Public website and legal documents complete and validated.
+- Browser production release and practical acceptance complete.
+- Accepted production source checkpoint: c4f36ba.
+- Public website and legal resources validated and deployed.
+- Public website hosted separately from the browser application.
+- Cloudflare Pages hosts golistgo-site; the browser application
+  uses the golistgo-app Worker with Git-integrated deployment.
+- Pushes to main can automatically deploy the browser application.
+  Git push and hosted deployment require explicit approval.
+- Hosted database backed up before the invitation subsystem cutover.
+- Obsolete invitation-handoff authentication retired from source,
+  hosted functions and database infrastructure.
 - Replacement invitations use ordinary verified-email authentication.
-- All local migrations match hosted migration history.
-- Support backend, worker and scheduler deployed.
-- Latest invitation email and handoff CORS changes remain local.
-- Browser and website public deployment outstanding.
-- Full local browser, database, Edge Function and website validation passed.
+- Support backend, worker and scheduler deployed and verified.
+- All relevant automated validation passed at the release checkpoint.
 
-Remaining release work:
-- Confirm automatic support refresh practically.
-- Review legacy invitation authentication retirement.
-- Verify Cloudflare Git integration and deployment settings.
-- Back up hosted database before production changes.
-- Obtain explicit approval before pushing or deploying.
-- Complete production acceptance using independent accounts.
+Practical acceptance completed:
+- Authentication, OTP delivery and session restoration.
+- Desktop and mobile list management, editing and ordering.
+- Bulk completion and ordinary undo.
+- Invitation delivery, authentication and acceptance.
+- Same-account browser tab synchronisation.
+- Independent-account realtime shared-list editing.
+- Immediate membership withdrawal after owner revocation.
+- Wrong-account invitation handling without disclosing private
+  invitation details.
+- Integrated support correspondence and automatic refresh.
+- Real-phone authentication, touch and keyboard interactions.
+- Permanent account deletion through the browser application.
+
+Notable release commits:
+- 27178ff: retire obsolete invitation-handoff authentication.
+- 141eb65: desktop sizing and default Shopping list type.
+- 6ae95b5: undo correction, browser realtime identity,
+  shared feedback and interface scaling.
+- a541cbc: invitation workspace, email and feedback refinements.
+- c4f36ba: mobile authentication positioning and input attributes.
+
+Browser release decisions:
+- Ordinary collaborative editing remains deliberately lightweight.
+- The latest successful ordinary edit may take precedence over
+  another user's edit to the same property.
+- Independent property edits should not unnecessarily overwrite
+  one another. Avoid speculative conflict-resolution machinery.
+- Concurrent additions must not lose items, deleted items must
+  not reappear inadvertently, and revoked access must remain
+  prohibited by server authority.
+- Preserve existing conditional undo safeguards without requiring
+  elaborate per-property revision tracking.
+- Browser realtime identity belongs to each running client
+  instance, not a persistent identity shared by browser tabs.
+- Server origin metadata is transient; do not use it as a
+  persistent mutation revision or undo eligibility condition.
+- User feedback uses shared semantic severity and rendering.
+- Invitation cards belong in the main working pane, with compact
+  navigation in the sidebar.
+- Invitation expiry uses a date-only visible presentation;
+  precise server expiry enforcement is unchanged.
+- Email date formatting uses UTC; browser dates use local time.
+  Displayed dates can differ near a time-zone date boundary.
+- Standard HTML input attributes are preferred to browser-specific
+  keyboard or autofill workarounds.
 
 Retain the existing Supabase project, user UUIDs, memberships,
 data, internal schema names and migration history.
 
-Android alignment, signing, local data migration, offline
-reliability and Play obligations remain outstanding.
+Native Android alignment is now the active development phase.
+Signing, local data migration, offline reliability and Play
+obligations remain outstanding.
 
 Retained Android follow-up:
 - Decide public version and version code before Play submission.
@@ -59,7 +105,8 @@ Retained Android follow-up:
 - Verify new package App Links and assetlinks configuration.
 - Preserve existing MIT release rights.
 
-Do not undertake substantial Android work before browser release.
+Do not reopen browser feature development without a demonstrated
+defect or a necessary shared-backend compatibility requirement.
 
 CORE PRODUCT PRINCIPLES
 -----------------------
@@ -266,25 +313,30 @@ SUPABASE / SHARING BACKEND
 --------------------------
 Canonical migrations: supabase/migrations. Hosted project: xislrkkifqayznsgwzno. Internal schema and realtime topics retain jsimplelist.
 
-Replacement invitation migrations and delivery functions are deployed. The browser implementation is complete locally and awaits public release. Legacy invitation-handoff remains hosted and requires a deliberate retirement or compatibility decision.
+Replacement invitation migrations and delivery functions are deployed.
+The browser invitation workflow has passed production acceptance.
+Legacy invitation-handoff authentication was retired on 4 December
+2026, including its hosted Edge Function and obsolete database
+infrastructure. The retirement migration is
+20261204123123_retire_legacy_invitation_handoff.sql.
 
 The replacement uses one invitation workflow: owner supplies email; database authorises sending; every recipient receives the same email; registered Android devices may receive supplementary FCM push; recipient signs in normally and accepts or declines a pending invitation. Invitation UUIDs identify invitations, never authenticate accounts. URL: https://app.golistgo.net/invite?id=INVITATION_UUID. No private invitation details before authentication. Use an existing matching session without additional authentication; offer account switching when the invitation is not available to the current account, without disclosing recipient identity.
 
 Authority and lifecycle:
-- Verified sender identity, derived server-side; only owners invite. Email includes sender display name, verified address and actual expiry.
+- Verified sender identity, derived server-side; only owners invite. Email includes sender display name, verified address and expiry date.
 - Seven-day expiry; resend preserves invitation ID and original expiry.
 - Rolling 24-hour limits: 20 attempts per sender, three per sender-recipient pair; ten-minute pair cooldown across lists. Failed attempts count. Independent history survives cancellation; authorisation serialised per sender.
 - Recipients can block/unblock stable sender UUIDs. Blocking cancels outstanding invitations, not existing memberships. Account deletion cascades to private records.
 - Email acceptance by provider is not inbox delivery. Failed email does not invalidate invitation. Latest successful delivery state compares email_sent_at with email_attempted_at.
 - Server-only RPCs: prepare_list_invitation and record_invitation_email_sent. Recipient RPCs: get_my_pending_invitations, accept_list_invitation, decline_list_invitation, block_invitation_sender, unblock_invitation_sender, get_my_invitation_blocks. Owner operations: cancel_list_invitation, remove_list_member. Inspect actual signatures in migrations.
 - Replacement invite-list accepts listId, email and optional resendInvitationId; returns invitationId, email, listId, expiresAt, emailAccepted, emailStatusRecorded, pushTargets, pushSent.
-- Replacement migrations: 20261201022209_simplify_invitation_foundation.sql, 20261201023222_invitation_sending_authority.sql, 20261201023641_remove_legacy_invitation_authority.sql. Legacy public replace_list_invitation authority removed locally.
+- Replacement migrations: 20261201022209_simplify_invitation_foundation.sql, 20261201023222_invitation_sending_authority.sql, 20261201023641_remove_legacy_invitation_authority.sql. Legacy public replace_list_invitation authority removed.
 - Firebase JWT signing and transport shared in supabase/functions/_shared/firebase.ts by invite-list and send-push-outbox.
 - Existing hosted member-join notification fan-out remains in migration 20260902120431_notify_all_members_on_join.sql. Preserve durable push outbox and account-safe routing; do not add duplicate in-app push fallback.
 
-Database and Edge Function regression validation passed. Coverage includes ownership, verification, permissions, sending limits, blocking, expiry, resend, concurrency, membership and private record cleanup. Hosted invitation email delivery has been tested. Automated tests mock external HTTP; production acceptance remains separate.
+Database and Edge Function regression validation passed. Coverage includes ownership, verification, permissions, sending limits, blocking, expiry, resend, concurrency, membership and private record cleanup. Automated tests mock external HTTP. Separate production browser acceptance verified actual email delivery, ordinary authentication, invitation acceptance, shared editing, wrong-account handling and immediate membership revocation.
 
-Before public cutover: review legacy handoff authentication retirement and verify production CORS, invitation onboarding, authenticated identity and delivery. Review rate-history retention. Android FCM replacement integration remains deferred. Do not deploy incompatible backend changes in isolation.
+Browser production cutover is complete. Review rate-history retention as a separate maintenance consideration. Android FCM replacement integration and end-to-end App Links verification remain outstanding. Do not deploy incompatible backend changes in isolation.
 
 LIST SYNC / REALTIME
 --------------------
@@ -343,15 +395,16 @@ Agreed final concurrency policy for the next phase:
 
 ANDROID INVITATION FOLLOW-UP
 ----------------------------
-Align native Android with the tested browser invitation workflow after browser completion. Retain native Kotlin, Room, local-only lists, explicit online conversion and account-safe offline caching. Remove legacy recipient classification and handoff authentication paths deliberately. Verify new package App Links, notifications, account switching, pending invitations and membership reconciliation on real devices. Existing local sharing/conversion and access-reconciliation changes are not yet a complete replacement invitation workflow.
+Align native Android with the tested and accepted production browser invitation workflow. Retain native Kotlin, Room, local-only lists, explicit online conversion and account-safe offline caching. Remove legacy recipient classification and handoff authentication paths deliberately. Verify new package App Links, notifications, account switching, pending invitations and membership reconciliation on real devices. Existing local sharing/conversion and access-reconciliation changes are not yet a complete replacement invitation workflow.
 
 BROWSER CLIENT
 --------------
 Browser: https://app.golistgo.net
 Source: web/ (React, TypeScript, Vite)
-Hosting: Cloudflare
+Hosting: Cloudflare Worker with Git-integrated deployment
 
 The browser is the primary implementation for online functionality.
+Initial production release acceptance is complete.
 
 Implemented:
 - Modular authentication and authoritative list state.
@@ -368,6 +421,12 @@ Implemented:
 - Account settings and permanent deletion.
 - Integrated support and unread indicators.
 - Public information links from sign-in.
+- Shared semantic feedback model and rendering component.
+- Independent realtime identity for each running browser client.
+- Responsive primary, secondary and authentication interface scales.
+- Dedicated invitation workspace and compact navigation.
+- Date-only invitation expiry presentation.
+- Mobile authentication positioning and keyboard input attributes.
 
 Local-only Android lists are never exposed to the browser.
 
@@ -412,12 +471,13 @@ Scheduler:
 
 Scheduler and actual notification delivery verified.
 
-Final practical refresh test outstanding:
-- Incoming correspondence appears automatically.
-- Unfinished replies remain intact.
-- No unnecessary loading flicker.
-- Unread indicators clear appropriately.
-- Previous success notices disappear appropriately.
+Practical support correspondence and automatic refresh testing
+completed before browser release acceptance.
+
+Preserve unfinished replies, minimise loading flicker and maintain
+correct unread state during automatic refresh. Do not repeat the
+entire support acceptance exercise without a relevant source change
+or demonstrated defect.
 
 HOSTED INFRASTRUCTURE
 ---------------------
@@ -426,10 +486,18 @@ Hosted migration history matched local history on 4 December.
 Discover current state:
     call supabase migration list && call supabase functions list
 
-All five hosted Edge Functions were active at this checkpoint.
+After legacy invitation-handoff retirement, the remaining
+hosted Edge Functions were:
+- invite-list
+- delete-account
+- send-support-email-outbox
+- send-push-outbox
 
-Latest invite-list email presentation and invitation-handoff
-CORS changes require a deployment decision.
+The refined invite-list email presentation was subsequently
+deployed during browser production acceptance.
+
+Discover actual hosted function state dynamically; the list
+above records the release checkpoint, not a permanent constraint.
 
 Shared CORS:
     supabase/functions/_shared/browserCors.ts
@@ -461,8 +529,11 @@ Native PostgreSQL tools create custom-format archives and record
 contents, metadata and checksums. Connection compatibility and
 incomplete archives are checked.
 
-First full hosted archive generated and validated, including
+Full hosted archives have been generated and validated, including
 authentication data and private support records.
+
+A fresh hosted archive was generated and integrity-checked on
+4 December 2026 before the invitation subsystem cutover.
 
 Archive validation does not prove restoration.
 
@@ -574,6 +645,7 @@ Validation:
 
 Website design, branding, navigation, legal documents,
 canonical URLs, sitemap and robots.txt are complete and validated.
+The public website and browser application are deployed.
 
 Legal documents identify the company by name and ACN.
 Account deletion uses the browser and ordinary email authentication.
@@ -656,34 +728,59 @@ Existing MIT releases retain their granted MIT rights if future versions use dif
 
 NEXT TASK
 ---------
-Complete browser release preparation and production acceptance.
+Begin native Android alignment with the completed browser release.
+
+The browser application is the accepted reference for online
+functionality. Do not replace Android with a WebView wrapper.
 
 Immediate actions:
-1. Practically confirm automatic support refresh.
-2. Review legacy invitation-handoff retirement.
-3. Verify Cloudflare integration and deployment settings.
-4. Generate and validate a fresh hosted database backup.
-5. Obtain explicit approval for GitHub push and deployment.
-6. Deploy required backend changes and public applications.
-7. Complete production acceptance using independent accounts.
+1. Inspect the current native Android source structure and relevant
+   existing tests, starting with authentication, invitations,
+   online list creation, membership and synchronisation.
+2. Compare the actual implementation against the accepted browser
+   workflow and current authoritative Supabase contracts.
+3. Identify obsolete Android invitation classification or handoff
+   dependencies, if any, and deliberate compatibility requirements.
+4. Establish a prioritised Android alignment sequence based on
+   actual gaps, preserving already-correct native functionality.
+5. Implement and validate one cohesive subsystem at a time.
 
-Full local application regression validation passed on
-4 December 2026. Repeat relevant tests if source changes.
+Required product properties:
+- Account-free device-local lists.
+- No implicit uploading of local lists during authentication.
+- Explicit conversion of a local list to an online list before
+  optional invitation of another person.
+- Ordinary verified-email authentication for every recipient.
+- Pending invitations and authoritative membership management.
+- Account-safe offline caching and durable local persistence.
+- Immediate realtime reconciliation where connectivity permits.
+- Reliable local and online list and item ordering.
+- Account isolation and authoritative access withdrawal.
+- Native notifications and verified App Links without duplicate
+  notification or invitation mechanisms.
+- Integrated support and account settings aligned with browser
+  functionality where appropriate.
+- Correct account deletion and account-scoped local cleanup.
 
-Production acceptance:
-- Authentication and actual OTP delivery.
-- Display name creation and persistence.
-- Existing/new recipients and wrong-account invitation handling.
-- Shared membership, revocation and account isolation.
-- List and item ordering and completion undo.
-- Desktop and mobile interactions.
-- Support correspondence, notifications and unread indicators.
-- Permanent account deletion using a disposable account.
-- Public website links, HTTPS and canonical domain handling.
+Review the existing ordinary mutation and reorder durability
+foundations before deciding what further machinery is needed.
+Historical roadmap items describe prior implementation and intent;
+they must not be treated as proof of current source or backend state.
+
+Apply the simplest reliable solution. Ordinary collaborative
+editing does not require elaborate conflict handling, but security,
+data integrity and offline reliability remain mandatory.
+
+After native alignment:
+- Complete real-device acceptance, including offline/reconnect,
+  restart, account switching, invitations and revocation.
+- Verify release signing, App Links, FCM and Play interoperability.
+- Review the current applicable Google Play requirements.
+- Prepare and submit the new independently identified application
+  only after explicit approval.
+
+Browser production release accepted on 5 December 2026.
+The current browser release should remain stable unless an actual
+defect or necessary shared-backend compatibility change is found.
 
 Do not weaken production CORS for localhost testing.
-
-After browser acceptance, align native Android with the
-replacement workflows and prepare the new Play listing.
-
-No discretionary feature development before browser release.

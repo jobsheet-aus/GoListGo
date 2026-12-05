@@ -1,5 +1,5 @@
 GoListGo durable working rules
-Updated: 2026-12-04
+Updated: 2026-12-05
 
 REPOSITORY AND SHELL
 --------------------
@@ -91,6 +91,11 @@ DESIGN PHILOSOPHY
 - Maintain one authoritative source of business rules and configuration. Prefer consistent cross-platform behaviour.
 - Remove obsolete mechanisms deliberately instead of accumulating compatibility workarounds indefinitely.
 - Simplicity must preserve genuine security, data integrity, account isolation and offline reliability.
+- Ordinary collaborative editing should permit users to update the state presented to them. Later successful edits may take precedence for the same property. Avoid elaborate conflict-resolution machinery without demonstrated need.
+- Preserve independent property changes where practical, concurrent additions, deletion integrity and authoritative membership withdrawal.
+- Realtime client identity must reflect the actual running client instance where own-origin suppression is used. Do not confuse transient origin metadata with persistent revision authority.
+- Use shared semantic feedback and consistent presentation rather than classifying every operation message as an error.
+- Prefer standard responsive CSS and HTML input semantics to browser-specific keyboard or autofill workarounds.
 
 BROWSER-FIRST DEVELOPMENT
 -------------------------
@@ -100,7 +105,8 @@ BROWSER-FIRST DEVELOPMENT
 - Both clients use the same authoritative Supabase backend and business rules.
 - Prefer two independent desktop browser sessions for sharing integration tests before undertaking equivalent Android testing.
 - Maintain a single feature register distinguishing implementation, automated tests, practical verification and intentional platform differences.
-- Complete browser release and acceptance before substantial Android alignment work.
+- Complete browser implementation and relevant practical acceptance before corresponding substantial Android alignment work.
+- Once a browser release is accepted, avoid reopening it for discretionary refinements while native alignment is underway.
 
 PRODUCT / UX
 ------------
@@ -112,7 +118,7 @@ PRODUCT / UX
 - User-facing informational phrases generally omit trailing full stops.
 - Important onboarding/sharing flows should minimise unnecessary typing, repeated authentication and unexplained transitions.
 - Email every invitation recipient regardless of account or Android registration. Push may supplement email. Pending invitations must be actionable in both clients. Use an existing matching authenticated session or ordinary authentication; offer account switching without exposing private invitation information. Do not bootstrap authentication from an invitation.
-- A technically functioning workflow is not considered complete if the recipient experience remains confusing or unnecessarily frictious.
+- A technically functioning workflow is not considered complete if the recipient experience remains confusing or unnecessarily difficult.
 - Security and low-friction UX should be designed together rather than traded casually against each other.
 - Android sharing push notifications use FCM/Android system notifications. Do not add duplicate automatic in-app sharing-update notifications. Pending invitations are actionable application state and are separate from notification delivery. Invitation emails are the intended consistent delivery channel.
 

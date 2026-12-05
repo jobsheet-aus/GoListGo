@@ -19,8 +19,11 @@ GoListGo is operated by 21 TWELVE CONSULTING PTY LTD
 - Terms of Use: https://golistgo.net/terms.html
 - Account deletion: https://golistgo.net/delete-account.html
 
-The browser-first public release is being prepared.
-Android alignment and the new Google Play release will follow.
+The browser application and public website are live.
+Browser production acceptance was completed on 5 December 2026.
+
+Native Android alignment and the new Google Play release
+are the next development phase.
 
 ## Browser features
 
