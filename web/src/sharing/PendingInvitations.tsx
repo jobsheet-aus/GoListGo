@@ -1,3 +1,4 @@
+import { Feedback } from '../components/Feedback'
 import { listKindLabel } from '../lists/listKindLabel'
 import { ActionMenu } from '../components/ActionMenu'
 import { requiresDisplayName } from '../auth/profileApi'
@@ -49,8 +50,8 @@ export function PendingInvitations({
           <button type="button" className="secondary-button compact-button" onClick={dismissInvitationLink}>Dismiss</button>
         </div>
       )}
-      {loadError && <p className="message" role="status">{loadError}</p>}
-      {actionError && <p className="message" role="status">{actionError}</p>}
+      {loadError && <Feedback message={loadError} />}
+      {actionError && <Feedback message={actionError} />}
       {!loadError && invitations.length === 0 && (
         <p className="secondary">{loading ? 'Loading invitations' : 'No pending invitations'}</p>
       )}

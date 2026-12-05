@@ -1,3 +1,5 @@
+import { Feedback } from '../components/Feedback'
+import { feedback, type FeedbackMessage } from '../feedback'
 import { useCallback, useEffect, useState } from 'react'
 import { createReconciliationGate } from './reconciliationGate'
 import { cancelInvitation, loadSharing, removeMember, sendInvitation, SharingOperationError } from './ownerSharingApi'
@@ -22,7 +24,7 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<FeedbackMessage | null>(null)
   const [loadError, setLoadError] = useState('')
   const [gate] = useState(createReconciliationGate)
 
@@ -73,14 +75,14 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
     return () => window.clearTimeout(timer)
   }, [refresh, accountRevision])
 
-  async function act(operation: () => Promise<string>, failure: string, clearEmail = false) {
+  async function act(operation: () => Promise<FeedbackMessage>, failure: string, clearEmail = false) {
     const generation = getAccountGeneration()
     if (!isCurrentAccount(accountId, generation) || loading || !loaded) return
     const ticket = gate.beginWrite()
     if (ticket === null) return
     const current = () => gate.isWriteCurrent(ticket) && isCurrentAccount(accountId, generation)
     setBusy(true)
-    setMessage('')
+    setMessage(null)
     try {
       const result = await operation()
       if (current()) {
@@ -88,7 +90,9 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
         if (clearEmail) setEmail('')
       }
     } catch (error) {
-      if (current()) setMessage(error instanceof SharingOperationError ? error.message : failure)
+      if (current()) setMessage(error instanceof SharingOperationError
+        ? feedback(error.message, error.severity)
+        : feedback(failure, 'error'))
     } finally {
       if (current()) {
         await gate.reconcileAfterWrite(ticket, current, refresh)
@@ -121,8 +125,8 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
             <button type="submit" disabled={disabled || !email.trim()}>Invite</button>
           </div>
         </form>
-        {message && <p className="message" role="status">{message}</p>}
-        {loadError && <p className="message" role="status">{loadError}</p>}
+        {message && <Feedback message={message} />}
+        {loadError && <Feedback message={loadError} />}
         <div className="online-lists-heading">
           <h2>Members</h2>
           <button type="button" className="secondary-button compact-button" disabled={busy || loading}

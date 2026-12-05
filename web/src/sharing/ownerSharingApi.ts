@@ -1,6 +1,17 @@
+import { feedback, type MessageSeverity } from '../feedback'
 import { supabase } from '../lib/supabase'
 
-export class SharingOperationError extends Error {}
+export class SharingOperationError extends Error {
+  readonly severity: MessageSeverity
+
+  constructor(
+    message: string,
+    severity: MessageSeverity = 'error',
+  ) {
+    super(message)
+    this.severity = severity
+  }
+}
 export type Member = {
   user_id: string
   email: string | null
@@ -66,11 +77,11 @@ export async function sendInvitation(listId: string, email: string, resendInvita
     if (context instanceof Response) {
       const result = await context.json().catch(() => null)
       switch (result?.code) {
-        case 'ALREADY_MEMBER': throw new SharingOperationError('This person is already a member')
-        case 'INVITATION_PENDING': throw new SharingOperationError('An invitation is already pending')
-        case 'RATE_LIMITED': throw new SharingOperationError('Invitation sending limit reached; try again later')
-        case 'INVITATION_INACTIVE': throw new SharingOperationError('Invitation is no longer active')
-        case 'INVALID_REQUEST': throw new SharingOperationError('Check the recipient email address')
+        case 'ALREADY_MEMBER': throw new SharingOperationError('This person is already a member', 'warning')
+        case 'INVITATION_PENDING': throw new SharingOperationError('An invitation is already pending', 'warning')
+        case 'RATE_LIMITED': throw new SharingOperationError('Invitation sending limit reached; try again later', 'warning')
+        case 'INVITATION_INACTIVE': throw new SharingOperationError('Invitation is no longer active', 'warning')
+        case 'INVALID_REQUEST': throw new SharingOperationError('Check the recipient email address', 'warning')
         case 'INVITATION_UNAVAILABLE': throw new SharingOperationError('Invitation cannot be sent')
       }
     }
@@ -80,8 +91,8 @@ export async function sendInvitation(listId: string, email: string, resendInvita
     throw new SharingOperationError('Could not confirm invitation outcome')
   }
   return data.emailAccepted
-    ? 'Email accepted by delivery provider'
-    : 'Invitation saved, but email submission is unconfirmed'
+    ? feedback('Email accepted by delivery provider', 'success')
+    : feedback('Invitation saved, but email submission is unconfirmed', 'warning')
 }
 
 export async function cancelInvitation(listId: string, id: string) {
@@ -89,7 +100,7 @@ export async function cancelInvitation(listId: string, id: string) {
     target_list_id: listId, target_invitation_id: id,
   })
   if (error) throw new SharingOperationError('Could not cancel invitation')
-  return 'Invitation cancelled'
+  return feedback('Invitation cancelled', 'success')
 }
 
 export async function removeMember(listId: string, id: string) {
@@ -97,5 +108,5 @@ export async function removeMember(listId: string, id: string) {
     target_list_id: listId, target_user_id: id,
   })
   if (error) throw new SharingOperationError('Could not remove member')
-  return 'Member removed'
+  return feedback('Member removed', 'success')
 }

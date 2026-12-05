@@ -94,7 +94,6 @@ export async function undoBulkCompletion(
     })
     .in('id', items.map(item => item.id))
     .eq('updated_at', updatedAt)
-    .eq('origin_client_id', browserClientInstanceId)
     .eq('completed', completed)
     .is('deleted_at', null)
     .select('id')

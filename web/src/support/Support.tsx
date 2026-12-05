@@ -1,3 +1,5 @@
+import { Feedback } from '../components/Feedback'
+import { feedback, type FeedbackMessage } from '../feedback'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getSupportAccess,
@@ -78,10 +80,7 @@ export function Support({
   const [body, setBody] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState<{
-    message: string
-    error: boolean
-  } | null>(null)
+  const [notice, setNotice] = useState<FeedbackMessage | null>(null)
   const [loadError, setLoadError] = useState('')
 
   const pending = useRef(false)
@@ -160,7 +159,9 @@ export function Support({
 
       if (quiet) {
         setNotice(previous =>
-          previous?.error ? previous : null
+          previous?.severity === 'error' || previous?.severity === 'warning'
+  ? previous
+  : null
         )
       }
 
@@ -314,28 +315,22 @@ export function Support({
       if (!current()) return
 
       resetComposer()
-      setNotice({
-        message: successMessage,
-        error: false,
-      })
+      setNotice(feedback(successMessage, 'success'))
 
       const refreshed = await refresh(staffView, threadId)
 
       if (current() && !refreshed) {
-        setNotice({
-          message: 'Saved, but could not refresh correspondence',
-          error: true,
-        })
+        setNotice(feedback('Saved, but could not refresh correspondence', 'warning'))
       }
     } catch (error) {
       if (current()) {
-        setNotice({
-          message: describeError(
+        setNotice(feedback(
+          describeError(
             error,
             'Could not confirm the operation. Refresh before trying again',
           ),
-          error: true,
-        })
+          'error',
+        ))
       }
     } finally {
       pending.current = false
@@ -493,7 +488,7 @@ export function Support({
 
         {loadError && (
           <>
-            <p className="message" role="alert">{loadError}</p>
+            <Feedback message={loadError} />
             <button
               type="button"
               className="secondary-button compact-button"
@@ -761,11 +756,11 @@ export function Support({
         )}
 
         {notice && (
-          <p
-            className={notice.error ? 'message' : 'support-success'}
-            role={notice.error ? 'alert' : 'status'}
+          <Feedback
+            message={notice}
+            className={notice.severity === 'success' ? 'support-success' : undefined}
           >
-            {!notice.error && (
+            {notice.severity === 'success' && (
               <svg
                 width="18"
                 height="18"
@@ -781,8 +776,7 @@ export function Support({
                 <path d="m8 12 3 3 5-6" />
               </svg>
             )}
-            {notice.message}
-          </p>
+          </Feedback>
         )}
       </section>
     </main>

@@ -21,18 +21,4 @@ export const supabase = createClient(
   },
 )
 
-const clientInstanceStorageKey =
-  'jsimplelist_client_instance_id'
-
-let clientInstanceId =
-  localStorage.getItem(clientInstanceStorageKey)
-
-if (!clientInstanceId) {
-  clientInstanceId = crypto.randomUUID()
-  localStorage.setItem(
-    clientInstanceStorageKey,
-    clientInstanceId,
-  )
-}
-
-export const browserClientInstanceId = clientInstanceId
+export const browserClientInstanceId = crypto.randomUUID()

@@ -1,3 +1,5 @@
+import { Feedback } from '../components/Feedback'
+import type { FeedbackMessage } from '../feedback'
 import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { OnlineList, OnlineItemSnapshot, OnlineListSnapshot, ListSyncSnapshot } from './types'
@@ -45,7 +47,7 @@ type OpenListProps = {
   startEditingItem: (item: OnlineItemSnapshot, focus: 'description' | 'quantity') => void
   deleteOnlineItem: (item: OnlineItemSnapshot) => Promise<void>
   openOnlineList: (id: string, refreshOnly?: boolean) => Promise<void>
-  message: string
+  message: FeedbackMessage | null
 }
 
 export function OpenList({
@@ -536,7 +538,7 @@ export function OpenList({
         )}
 
         {message && (
-          <p className="message">{message}</p>
+          <Feedback message={message} />
         )}
     </section>
   )

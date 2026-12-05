@@ -1,3 +1,4 @@
+import { Feedback } from '../components/Feedback'
 import { useEffect, useRef } from 'react'
 import type { useAuth } from './useAuth'
 
@@ -121,7 +122,7 @@ export function AuthPanel({
         )}
 
         {message && (
-          <p className="message">{message}</p>
+          <Feedback message={message} />
         )}
 
         <nav className="auth-footer" aria-label="GoListGo information">

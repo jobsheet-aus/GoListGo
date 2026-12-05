@@ -1,3 +1,5 @@
+import { Feedback } from '../components/Feedback'
+import type { FeedbackMessage } from '../feedback'
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { OnlineList } from './types'
 import { listKindLabel } from './listKindLabel'
@@ -10,7 +12,7 @@ type MyListsProps = {
   listsLoading: boolean
   listCreating: boolean
   setCreatingList: Dispatch<SetStateAction<boolean>>
-  setMessage: (value: string) => void
+  setMessage: (value: FeedbackMessage | null) => void
   creatingList: boolean
 
   createOnlineList: () => Promise<void>
@@ -23,8 +25,8 @@ type MyListsProps = {
   snapshotLoading: boolean
   openOnlineList: (id: string, refreshOnly?: boolean) => Promise<void>
 
-  authMessage: string
-  message: string
+  authMessage: FeedbackMessage | null
+  message: FeedbackMessage | null
 }
 
 export function MyLists({
@@ -70,7 +72,7 @@ export function MyLists({
                 disabled={listsLoading || listCreating}
                 onClick={() => {
                   setCreatingList((current) => !current)
-                  setMessage('')
+                  setMessage(null)
                 }}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -190,7 +192,7 @@ export function MyLists({
         </div>
 
         {(authMessage || message) && (
-          <p className="message">{authMessage || message}</p>
+          <Feedback message={authMessage || message} />
         )}
     </div>
   )

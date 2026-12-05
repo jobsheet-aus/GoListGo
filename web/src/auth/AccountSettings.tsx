@@ -1,3 +1,5 @@
+import { Feedback } from '../components/Feedback'
+import { feedback, type FeedbackMessage } from '../feedback'
 import { useEffect, useRef, useState } from 'react'
 import {
   DISPLAY_NAME_MAX_LENGTH,
@@ -28,7 +30,7 @@ export function AccountSettings({
   const [loading, setLoading] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<FeedbackMessage | null>(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [confirmDeletion, setConfirmDeletion] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -56,7 +58,7 @@ export function AccountSettings({
 
       setLoaded(false)
       setLoading(false)
-      setMessage('Could not load account settings')
+      setMessage(feedback('Could not load account settings', 'error'))
     })
 
     return () => {
@@ -95,7 +97,7 @@ export function AccountSettings({
 
     pending.current = true
     setBusy(true)
-    setMessage('')
+    setMessage(null)
 
     try {
       const name = await saveDisplayName(accountId, trimmedName)
@@ -103,11 +105,11 @@ export function AccountSettings({
       if (current()) {
         setDisplayName(name)
         setSavedName(name)
-        setMessage('Display name saved')
+        setMessage(feedback('Display name saved', 'success'))
       }
     } catch {
       if (current()) {
-        setMessage('Could not save display name')
+        setMessage(feedback('Could not save display name', 'error'))
       }
     } finally {
       pending.current = false
@@ -155,7 +157,7 @@ export function AccountSettings({
 
   function retry() {
     setLoading(true)
-    setMessage('')
+    setMessage(null)
     setLoadAttempt(previous => previous + 1)
   }
 
@@ -199,7 +201,7 @@ export function AccountSettings({
               disabled={loading || !loaded || busy || deleting || confirmDeletion}
               onChange={event => {
                 setDisplayName(event.target.value)
-                setMessage('')
+                setMessage(null)
               }}
             />
 
@@ -228,7 +230,7 @@ export function AccountSettings({
         )}
 
         {message && (
-          <p className="message" role="status">{message}</p>
+          <Feedback message={message} />
         )}
 
         <div className="account-deletion-section">
@@ -295,7 +297,7 @@ export function AccountSettings({
           )}
 
           {deletionMessage && (
-            <p className="message" role="alert">{deletionMessage}</p>
+            <Feedback message={deletionMessage} />
           )}
         </div>
       </section>

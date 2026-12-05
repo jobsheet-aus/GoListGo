@@ -1,3 +1,4 @@
+import { Feedback } from '../components/Feedback'
 import { useRef, useState } from 'react'
 import {
   DISPLAY_NAME_MAX_LENGTH,
@@ -110,7 +111,7 @@ export function ProfileSetup({
         </button>
 
         {message && (
-          <p className="message" role="status">{message}</p>
+          <Feedback message={message} />
         )}
       </section>
     </main>

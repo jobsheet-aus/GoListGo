@@ -1,3 +1,4 @@
+import { feedback, type FeedbackMessage } from '../feedback'
 import { useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
@@ -15,7 +16,7 @@ export function useAuth(
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const operationPending = useRef(false)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<FeedbackMessage | null>(null)
 
   useEffect(() => {
     let active = true
@@ -41,7 +42,7 @@ export function useAuth(
       if (!active || receivedAuthEvent) return
 
       applySession(null)
-      setMessage('Could not restore your session')
+      setMessage(feedback('Could not restore your session', 'error'))
     })
     return () => {
       active = false
@@ -58,12 +59,12 @@ export function useAuth(
 
     operationPending.current = true
     setBusy(true)
-    setMessage('')
+    setMessage(null)
 
     try {
       await operation()
     } catch {
-      setMessage(failureMessage)
+      setMessage(feedback(failureMessage, 'error'))
     } finally {
       operationPending.current = false
       setBusy(false)
@@ -131,7 +132,7 @@ export function useAuth(
 
     operationPending.current = true
     setBusy(true)
-    setMessage('')
+    setMessage(null)
 
     try {
       const { data: current, error: sessionError } =
@@ -187,7 +188,7 @@ export function useAuth(
       setAuthStep('email')
       setEmail('')
       setCode('')
-      setMessage('Your GoListGo account has been deleted')
+      setMessage(feedback('Your GoListGo account has been deleted', 'success'))
 
       return null
     } catch {
@@ -203,7 +204,7 @@ export function useAuth(
 
     setAuthStep('email')
     setCode('')
-    setMessage('')
+    setMessage(null)
   }
 
   return {

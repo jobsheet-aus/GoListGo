@@ -1,3 +1,5 @@
+import { Feedback } from '../components/Feedback'
+import { feedback, type FeedbackMessage } from '../feedback'
 import { useCallback, useEffect, useState } from 'react'
 import { createReconciliationGate } from './reconciliationGate'
 import { getBlockedSenders, unblockSender } from './invitations'
@@ -24,7 +26,7 @@ export function BlockedSenders({
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [loadError, setLoadError] = useState('')
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<FeedbackMessage | null>(null)
   const [gate] = useState(createReconciliationGate)
 
   const refresh = useCallback(async (action?: number) => {
@@ -86,7 +88,7 @@ export function BlockedSenders({
       isCurrentAccount(accountId, generation)
 
     setBusy(true)
-    setMessage('')
+    setMessage(null)
 
     try {
       await unblockSender(sender.sender_id)
@@ -95,11 +97,11 @@ export function BlockedSenders({
         setSenders(previous => previous.filter(
           entry => entry.sender_id !== sender.sender_id
         ))
-        setMessage('Sender unblocked')
+        setMessage(feedback('Sender unblocked', 'success'))
       }
     } catch {
       if (current()) {
-        setMessage('Could not confirm unblock outcome')
+        setMessage(feedback('Could not confirm unblock outcome', 'error'))
       }
     } finally {
       try {
@@ -186,11 +188,11 @@ export function BlockedSenders({
         ))}
 
         {loadError && (
-          <p className="message" role="status">{loadError}</p>
+          <Feedback message={loadError} />
         )}
 
         {message && (
-          <p className="message" role="status">{message}</p>
+          <Feedback message={message} />
         )}
       </section>
     </main>

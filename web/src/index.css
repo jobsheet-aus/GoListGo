@@ -1,4 +1,9 @@
 :root {
+  --feedback-success: #237b46;
+  --feedback-info: #087ea4;
+  --feedback-warning: #92600e;
+  --feedback-error: #b42318;
+  --interface-unit: 1rem;
   font-size: 80%;
   font-family: Manrope, system-ui, sans-serif;
   color: #111827;

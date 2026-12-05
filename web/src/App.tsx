@@ -1,3 +1,4 @@
+import { feedback, type FeedbackMessage } from './feedback'
 import { useCallback, useRef, useState } from 'react'
 import { AuthPanel } from './auth/AuthPanel'
 import * as mutations from './lists/mutations'
@@ -23,7 +24,7 @@ import './App.css'
 const DEFAULT_LIST_KIND = 'SHOPPING'
 
 function App() {
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<FeedbackMessage | null>(null)
   const [sharingOpen, setSharingOpen] = useState(false)
   const [blockedSendersOpen, setBlockedSendersOpen] = useState(false)
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
@@ -124,19 +125,21 @@ function App() {
     const isCurrent = () => gate.isCurrent(ticket) && isCurrentAccount(account, generation)
     setMutationBusy(true)
     setCompletionUndo(null)
-    setMessage('')
+    setMessage(null)
     let saved = false
     try {
       const { error } = await write()
       if (!isCurrent()) return
       if (error) {
-        setMessage(failureMessage)
+        setMessage(feedback(failureMessage, 'error'))
         return
       }
       saved = true
       await afterSave(isCurrent)
     } catch {
-      if (isCurrent()) setMessage(saved ? 'Saved, but could not refresh' : failureMessage)
+      if (isCurrent()) setMessage(saved
+        ? feedback('Saved, but could not refresh', 'warning')
+        : feedback(failureMessage, 'error'))
     } finally {
       if (gate.release(ticket) && isCurrentAccount(account, generation)) {
         setMutationBusy(false)
@@ -169,7 +172,7 @@ function App() {
     cancelListRenameRef.current = false
     setEditListName(list.name)
     setEditingListName(true)
-    setMessage('')
+    setMessage(null)
   }
 
   function cancelEditingListName() {
@@ -244,7 +247,7 @@ function App() {
       await loadOnlineLists(accountId)
 
       if (isCurrent() && conflicted) {
-        setMessage('List order changed elsewhere. Please try again')
+        setMessage(feedback('List order changed elsewhere. Please try again', 'warning'))
       }
     })
   }
@@ -325,7 +328,7 @@ function App() {
       await openOnlineList(list.id, true)
 
       if (isCurrent() && conflicted) {
-        setMessage('List order changed elsewhere. Please try again')
+        setMessage(feedback('List order changed elsewhere. Please try again', 'warning'))
       }
     })
   }
@@ -387,11 +390,11 @@ function App() {
       if (!isCurrent()) return
 
       if (restored === undo.items.length) {
-        setMessage('Completion change undone')
+        setMessage(feedback('Completion change undone', 'success'))
       } else if (restored === 0) {
-        setMessage('Items have changed since the original operation')
+        setMessage(feedback('Items have changed since the original operation', 'warning'))
       } else {
-        setMessage(`${restored} of ${undo.items.length} items restored; changed items left untouched`)
+        setMessage(feedback(`${restored} of ${undo.items.length} items restored; changed items left untouched`, 'warning'))
       }
     })
   }
@@ -413,7 +416,7 @@ function App() {
     setEditingFocus(focus)
     setEditDescription(item.description)
     setEditQuantity(item.quantity === null ? '1' : String(item.quantity))
-    setMessage('')
+    setMessage(null)
   }
 
   function cancelEditingItem() {
@@ -777,7 +780,7 @@ function App() {
         }}
 
         authMessage={authMessage}
-        message={workspace ? '' : message}
+        message={workspace ? null : message}
       />
         </aside>
         <div className="workspace-content" role="region" aria-label="Working area">

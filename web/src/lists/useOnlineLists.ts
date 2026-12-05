@@ -1,3 +1,4 @@
+import { feedback, type FeedbackMessage } from '../feedback'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
 import { browserClientInstanceId, supabase } from '../lib/supabase'
@@ -9,7 +10,7 @@ import type { OnlineList, ListSyncSnapshot } from './types'
 export function useOnlineLists(
   onCloseList: () => void,
   onResetAccountUi: () => void,
-  setMessage: (message: string) => void,
+  setMessage: (message: FeedbackMessage | null) => void,
 ) {
   const [onlineLists, setOnlineLists] = useState<OnlineList[]>([])
   const [listsLoading, setListsLoading] = useState(false)
@@ -44,7 +45,7 @@ export function useOnlineLists(
       setOnlineLists([])
       setListsLoading(false)
       onResetAccountUi()
-      setMessage('')
+      setMessage(null)
     }
   }, [closeOnlineList, onResetAccountUi, setMessage])
 
@@ -69,12 +70,12 @@ export function useOnlineLists(
         accountGeneration.current, discoveryRequest.current)) return
     setListsLoading(false)
     if (!result || result.error) {
-      setMessage('Could not load online lists')
+      setMessage(feedback('Could not load online lists', 'error'))
       return
     }
     const { data } = result
     if (!Array.isArray(data)) {
-      setMessage('Could not verify online lists')
+      setMessage(feedback('Could not verify online lists', 'error'))
       return
     }
     const loadedLists = data as OnlineList[]
@@ -110,7 +111,7 @@ export function useOnlineLists(
         if (status === 'SUBSCRIBED') reconcile()
       })
     }).catch(() => {
-      if (!cancelled) setMessage('Could not start account sync')
+      if (!cancelled) setMessage(feedback('Could not start account sync', 'error'))
     })
     reconcile()
     document.addEventListener('visibilitychange', onVisibility)
@@ -140,7 +141,7 @@ export function useOnlineLists(
           accountGeneration.current, snapshotRequest.current) || selectedListRef.current !== listId) return
       setSnapshotLoading(false)
       if (error) {
-        setMessage('Could not load list contents')
+        setMessage(feedback('Could not load list contents', 'error'))
         // A transport failure is not proof that membership has been withdrawn.
         await loadOnlineLists(accountId)
         return
@@ -152,16 +153,16 @@ export function useOnlineLists(
         accessibleIds.current?.delete(listId)
         closeOnlineList()
         setOnlineLists(previous => previous.filter(list => list.id !== listId))
-        setMessage('List is no longer available')
+        setMessage(feedback('List is no longer available', 'warning'))
         await loadOnlineLists(accountId)
         return
       }
       if (!snapshot || snapshot.state !== 'active' || snapshot.list?.id !== listId) {
-        setMessage('Could not verify list contents')
+        setMessage(feedback('Could not verify list contents', 'error'))
         return
       }
       if (accessibleIds.current && !accessibleIds.current.has(listId)) return
-      setMessage('')
+      setMessage(null)
       setSelectedSnapshot(snapshot)
     },
     [accountId, closeOnlineList, loadOnlineLists, setMessage],
@@ -184,7 +185,7 @@ export function useOnlineLists(
         if (status === 'SUBSCRIBED') refresh()
       })
     }).catch(() => {
-      if (!cancelled) setMessage('Could not start realtime sync')
+      if (!cancelled) setMessage(feedback('Could not start realtime sync', 'error'))
     })
     return () => {
       cancelled = true
