@@ -514,19 +514,28 @@ private fun GoListGoApp(
         initial = AuthState()
     )
     val invitationRepository = remember { InvitationRepository() }
-    val pendingInvitations = remember {
-        mutableStateListOf<PendingInvitation>()
+    val invitationController = remember(authState.userId) {
+        InvitationController(
+            authState.userId,
+            invitationRepository,
+            authRepository::currentUserId
+        )
     }
-    var acceptingInvitationId by remember {
+
+    DisposableEffect(invitationController) {
+        onDispose {
+            invitationController.invalidate()
+        }
+    }
+
+    var invitationWorkspace by remember(invitationController) {
+        mutableStateOf<InvitationWorkspace?>(null)
+    }
+
+    var targetedInvitationId by remember(invitationController) {
         mutableStateOf<String?>(null)
     }
 
-    var decliningInvitationId by remember {
-        mutableStateOf<String?>(null)
-    }
-    var targetedInvitationId by remember {
-        mutableStateOf<String?>(null)
-    }
     var showNotificationPermissionExplanation by remember {
         mutableStateOf(false)
     }
@@ -593,63 +602,25 @@ private fun GoListGoApp(
         }
     }
 
-    val invitationRefreshMutex = remember { Mutex() }
-
-    suspend fun refreshInvitationsForAccount(
-        expectedAccountId: String
-    ): List<PendingInvitation>? = invitationRefreshMutex.withLock {
-        if (authRepository.currentUserId() != expectedAccountId) {
-            return@withLock null
+    LaunchedEffect(
+        invitationController,
+        authState.initialized,
+        foregroundResumeSignal,
+        onlineDiscoveryGeneration
+    ) {
+        if (authState.initialized && authState.isSignedIn) {
+            invitationController.refreshInvitations()
         }
-
-        // Do not replace the invitation list while an accept/decline
-        // operation is in progress. The network response may be stale.
-        if (acceptingInvitationId != null || decliningInvitationId != null) {
-            return@withLock null
-        }
-
-        val refreshed = invitationRepository.loadPendingInvitations()
-
-        if (
-            authRepository.currentUserId() != expectedAccountId ||
-            acceptingInvitationId != null ||
-            decliningInvitationId != null
-        ) {
-            return@withLock null
-        }
-
-        pendingInvitations.clear()
-        pendingInvitations.addAll(refreshed)
-        refreshed
     }
 
     LaunchedEffect(
+        invitationController,
+        invitationWorkspace,
         foregroundResumeSignal,
-        activeListRestored,
-        authState.initialized,
-        authState.userId
+        onlineDiscoveryGeneration
     ) {
-        // Startup already loads invitations; only refresh subsequent returns.
-        if (
-            foregroundResumeSignal <= 1 ||
-            !activeListRestored ||
-            !authState.initialized
-        ) {
-            return@LaunchedEffect
-        }
-
-        val accountId = authState.userId ?: return@LaunchedEffect
-
-        try {
-            refreshInvitationsForAccount(accountId)
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (exception: Exception) {
-            Log.e(
-                "GoListGoInvitation",
-                "Invitation discovery failed on foreground return",
-                exception
-            )
+        if (invitationWorkspace == InvitationWorkspace.BLOCKED) {
+            invitationController.refreshBlockedSenders()
         }
     }
 
@@ -743,17 +714,6 @@ private fun GoListGoApp(
 
         launch { reconcileAccountAccess(accountId) }
 
-        launch {
-            try {
-                refreshInvitationsForAccount(accountId)
-            } catch (exception: Exception) {
-                Log.e(
-                    "GoListGoInvitation",
-                    "Invitation discovery failed at startup",
-                    exception
-                )
-            }
-        }
     }
 
     LaunchedEffect(
@@ -789,31 +749,9 @@ private fun GoListGoApp(
                     route.invitationId
                         ?: return@LaunchedEffect
 
-                try {
-                    val refreshedInvitations =
-                        refreshInvitationsForAccount(activeAccountId)
-                            ?: return@LaunchedEffect
-
-                    targetedInvitationId =
-                        refreshedInvitations
-                            .firstOrNull {
-                                it.id == invitationId
-                            }
-                            ?.id
-
-                    if (targetedInvitationId == null) {
-                        Log.i(
-                            "GoListGoPush",
-                            "Tapped invitation is no longer pending"
-                        )
-                    }
-                } catch (exception: Exception) {
-                    Log.e(
-                        "GoListGoInvitation",
-                        "Could not refresh tapped invitation",
-                        exception
-                    )
-                }
+                targetedInvitationId = invitationId
+                invitationWorkspace = InvitationWorkspace.PENDING
+                invitationController.refreshInvitations()
             }
 
             SharingNotificationManager.EVENT_INVITATION_ACCEPTED,
@@ -1923,6 +1861,46 @@ private fun GoListGoApp(
                     if (authState.isSignedIn) {
                         DropdownMenuItem(
                             text = {
+                                val count =
+                                    invitationController.invitations.size
+
+                                Text(
+                                    if (count == 0)
+                                        "Invitations"
+                                    else
+                                        "Invitations ($count)",
+                                    fontSize = 16.sp
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                invitationWorkspace =
+                                    InvitationWorkspace.PENDING
+
+                                coroutineScope.launch {
+                                    invitationController.refreshInvitations()
+                                }
+                            },
+                            modifier = Modifier.height(52.dp)
+                        )
+
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Blocked senders",
+                                    fontSize = 16.sp
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                invitationWorkspace =
+                                    InvitationWorkspace.BLOCKED
+                            },
+                            modifier = Modifier.height(52.dp)
+                        )
+
+                        DropdownMenuItem(
+                            text = {
                                 Column {
                                     Text(
                                         text = "Sign out",
@@ -2013,8 +1991,9 @@ private fun GoListGoApp(
 
                                     store.saveActivePushUserId(null)
 
-                                    pendingInvitations.clear()
-                                    acceptingInvitationId = null
+                                    invitationController.invalidate()
+                                    invitationWorkspace = null
+                                    targetedInvitationId = null
 
                                     val loadedLists =
                                         dao.loadVisibleLists(null)
@@ -2137,10 +2116,7 @@ private fun GoListGoApp(
 
                             offerNotificationPermission()
 
-                            pendingInvitations.clear()
-                            pendingInvitations.addAll(
-                                invitationRepository.loadPendingInvitations()
-                            )
+
 
 
 
@@ -2242,215 +2218,6 @@ private fun GoListGoApp(
             )
         }
 
-        if (
-            !showListSharing && sharingController.listId == null &&
-            pendingInvitations.isNotEmpty()
-        ) {
-            val invitation =
-                targetedInvitationId
-                    ?.let { targetId ->
-                        pendingInvitations
-                            .firstOrNull {
-                                it.id == targetId
-                            }
-                    }
-                    ?: pendingInvitations.first()
-
-            val listTypeDescription =
-                when (invitation.listKind) {
-                    "SHOPPING" -> "Shopping list"
-                    "TODO" -> "To-do list"
-                    "DISCUSSION" -> "Discussion list"
-                    else -> "list"
-                }
-
-            val invitationBusy =
-                acceptingInvitationId != null ||
-                    decliningInvitationId != null
-
-            AlertDialog(
-                onDismissRequest = {
-                    /*
-                     * Deliberately do nothing.
-                     *
-                     * A pending invitation remains pending until the user
-                     * explicitly accepts or declines it.
-                     */
-                },
-                title = {
-                    Text("List invitation")
-                },
-                text = {
-                    Column {
-                        Row(
-                            verticalAlignment =
-                                Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = invitation.inviterDisplayName,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-
-                        Spacer(
-                            modifier = Modifier.height(12.dp)
-                        )
-
-                        Text(
-                            "You have been invited to join " +
-                                invitation.listName +
-                                ". This is a " +
-                                listTypeDescription +
-                                " that you can add items to and mark as done.\n\n" +
-                                "Accepting the invitation gives you access to the list."
-                        )
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            acceptingInvitationId = invitation.id
-
-                            coroutineScope.launch {
-                                try {
-                                    val acceptedListId =
-                                        invitationRepository.acceptInvitation(
-                                            invitation.id
-                                        )
-
-                                    try {
-                                        pushOutboxRepository.processPending()
-                                    } catch (exception: Exception) {
-                                        Log.w(
-                                            "GoListGoPush",
-                                            "Push outbox nudge failed",
-                                            exception
-                                        )
-                                    }
-
-                                    refreshVisibleListSet(acceptedListId)
-
-                                    pendingInvitations.remove(invitation)
-
-                                    if (
-                                        targetedInvitationId ==
-                                        invitation.id
-                                    ) {
-                                        targetedInvitationId = null
-                                    }
-
-                                    val acceptedIndex =
-                                        lists.indexOfFirst {
-                                            it.id == acceptedListId
-                                        }
-
-                                    if (acceptedIndex >= 0) {
-                                        pagerState.scrollToPage(
-                                            acceptedIndex
-                                        )
-                                    }
-
-                                    Toast.makeText(
-                                        context,
-                                        "Shared list added",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                } catch (exception: Exception) {
-                                    Log.e(
-                                        "GoListGoInvitation",
-                                        "Could not accept invitation",
-                                        exception
-                                    )
-
-                                    Toast.makeText(
-                                        context,
-                                        "Could not accept invitation",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } finally {
-                                    acceptingInvitationId = null
-                                }
-                            }
-                        },
-                        enabled = !invitationBusy
-                    ) {
-                        Text(
-                            if (
-                                acceptingInvitationId ==
-                                invitation.id
-                            ) {
-                                "Accepting"
-                            } else {
-                                "Accept"
-                            }
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            decliningInvitationId = invitation.id
-
-                            coroutineScope.launch {
-                                try {
-                                    invitationRepository.declineInvitation(
-                                        invitation.id
-                                    )
-
-                                    pendingInvitations.remove(invitation)
-
-                                    if (
-                                        targetedInvitationId ==
-                                        invitation.id
-                                    ) {
-                                        targetedInvitationId = null
-                                    }
-
-                                    try {
-                                        pushOutboxRepository.processPending()
-                                    } catch (exception: Exception) {
-                                        Log.w(
-                                            "GoListGoPush",
-                                            "Push outbox nudge failed after decline",
-                                            exception
-                                        )
-                                    }
-                                } catch (exception: Exception) {
-                                    Log.e(
-                                        "GoListGoInvitation",
-                                        "Could not decline invitation",
-                                        exception
-                                    )
-
-                                    Toast.makeText(
-                                        context,
-                                        "Could not decline invitation",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } finally {
-                                    decliningInvitationId = null
-                                }
-                            }
-                        },
-                        enabled = !invitationBusy
-                    ) {
-                        Text(
-                            if (
-                                decliningInvitationId ==
-                                invitation.id
-                            ) {
-                                "Declining"
-                            } else {
-                                "Decline"
-                            }
-                        )
-                    }
-                }
-            )
-        }
-
-
-
         if (showDeleteAccount) {
             AlertDialog(
                 onDismissRequest = {
@@ -2519,8 +2286,9 @@ private fun GoListGoApp(
 
                                     store.saveActivePushUserId(null)
 
-                                    pendingInvitations.clear()
-                                    acceptingInvitationId = null
+                                    invitationController.invalidate()
+                                    invitationWorkspace = null
+                                    targetedInvitationId = null
 
                                     val loadedLists =
                                         dao.loadVisibleLists(null)
@@ -4124,6 +3892,127 @@ private fun GoListGoApp(
                         }
                     )
                 }
+            }
+        }
+
+        if (authState.isSignedIn &&
+            !showListSharing &&
+            !showSignOutConfirmation &&
+            !showDeleteAccount &&
+            sharingController.listId == null
+        ) {
+            when (invitationWorkspace) {
+                InvitationWorkspace.PENDING -> {
+                    PendingInvitationsScreen(
+                        controller = invitationController,
+                        targetedInvitationId = targetedInvitationId,
+                        onDismissTarget = {
+                            targetedInvitationId = null
+                        },
+                        onRefresh = {
+                            coroutineScope.launch {
+                                invitationController.refreshInvitations()
+                            }
+                        },
+                        onDone = {
+                            targetedInvitationId = null
+                            invitationWorkspace = null
+                        },
+                        onBlockedSenders = {
+                            invitationWorkspace =
+                                InvitationWorkspace.BLOCKED
+                        },
+                        onAction = { invitation, action ->
+                            val accountId = authState.userId
+
+                            coroutineScope.launch {
+                                val linkedInvitation =
+                                    invitationController.invitations
+                                        .firstOrNull {
+                                            it.id == targetedInvitationId
+                                        }
+
+                                val succeeded = invitationController.act(
+                                    invitationId = invitation.id,
+                                    action = action,
+                                    reconcileLists = { acceptedListId ->
+                                        check(
+                                            authRepository.currentUserId() ==
+                                                accountId
+                                        )
+
+                                        refreshVisibleListSet(
+                                            acceptedListId
+                                        )
+
+                                        check(
+                                            authRepository.currentUserId() ==
+                                                accountId
+                                        )
+
+                                        if (acceptedListId != null) {
+                                            val acceptedIndex =
+                                                lists.indexOfFirst {
+                                                    it.id == acceptedListId
+                                                }
+
+                                            if (acceptedIndex >= 0) {
+                                                pagerState.scrollToPage(
+                                                    acceptedIndex
+                                                )
+                                            }
+                                        }
+                                    },
+                                    processNotifications = {
+                                        pushOutboxRepository.processPending()
+                                    }
+                                )
+
+                                if (succeeded &&
+                                    (
+                                        invitation.id ==
+                                            targetedInvitationId ||
+                                        (
+                                            action ==
+                                                InvitationAction.BLOCK &&
+                                            linkedInvitation?.invitedBy ==
+                                                invitation.invitedBy
+                                        )
+                                    )
+                                ) {
+                                    targetedInvitationId = null
+                                }
+                            }
+                        }
+                    )
+                }
+
+                InvitationWorkspace.BLOCKED -> {
+                    BlockedSendersScreen(
+                        controller = invitationController,
+                        onRefresh = {
+                            coroutineScope.launch {
+                                invitationController
+                                    .refreshBlockedSenders()
+                            }
+                        },
+                        onDone = {
+                            invitationWorkspace =
+                                InvitationWorkspace.PENDING
+
+                            coroutineScope.launch {
+                                invitationController.refreshInvitations()
+                            }
+                        },
+                        onUnblock = { senderId ->
+                            coroutineScope.launch {
+                                invitationController.unblock(senderId)
+                            }
+                        }
+                    )
+                }
+
+                null -> Unit
             }
         }
 
