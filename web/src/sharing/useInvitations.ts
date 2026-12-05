@@ -1,3 +1,4 @@
+import { feedback, type FeedbackMessage } from '../feedback'
 import { useCallback, useEffect, useState } from 'react'
 import { createReconciliationGate } from './reconciliationGate'
 import { getPendingInvitations, resolveInvitation } from './invitations'
@@ -18,13 +19,13 @@ type InvitationState = {
   loading: boolean
   loaded: boolean
   loadError: string
-  actionError: string
+  actionError: FeedbackMessage | null
   busy: boolean
 }
 
 function emptyState(epoch: number): InvitationState {
   return { epoch, invitations: [], loading: true, loaded: false,
-    loadError: '', actionError: '', busy: false }
+    loadError: '', actionError: null, busy: false }
 }
 
 export function useInvitations({
@@ -83,7 +84,7 @@ export function useInvitations({
     const ticket = gate.beginWrite()
     if (ticket === null) return false
     const current = () => gate.isWriteCurrent(ticket) && isCurrentAccount(accountId, generation)
-    update({ busy: true, actionError: '' })
+    update({ busy: true, actionError: null })
     let succeeded = false
     try {
       await resolveInvitation(id, action)
@@ -91,11 +92,11 @@ export function useInvitations({
       if (current()) update({ invitations: visible.invitations.filter(entry =>
         entry.id !== id && (action !== 'block' || entry.invited_by !== invitation.invited_by)) })
     } catch {
-      if (current()) update({ actionError: {
+      if (current()) update({ actionError: feedback({
         accept: 'Could not accept invitation',
         decline: 'Could not decline invitation',
         block: 'Could not block sender',
-      }[action] })
+      }[action], 'error') })
     } finally {
       if (current()) {
         if (action === 'accept') {
@@ -103,8 +104,8 @@ export function useInvitations({
             await loadOnlineLists(accountId)
           } catch {
             if (current()) update({ actionError: succeeded
-              ? 'Invitation accepted, but could not refresh lists'
-              : 'Could not verify invitation outcome' })
+              ? feedback('Invitation accepted, but could not refresh lists', 'warning')
+              : feedback('Could not verify invitation outcome', 'error') })
           }
         }
         // Reconcile after the write, including any signals received during refresh.

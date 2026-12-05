@@ -345,7 +345,7 @@ Deno.test("Invitation uses verified sender and universal email", async () => {
 
         equal(
             email.body.subject,
-            "You've been invited to join a list on GoListGo",
+            "You've been invited to share a list on GoListGo",
         );
 
         equal(

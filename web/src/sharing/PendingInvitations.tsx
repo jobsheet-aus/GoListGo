@@ -1,3 +1,4 @@
+import { formatInvitationDate } from './invitationDate'
 import { Feedback } from '../components/Feedback'
 import { listKindLabel } from '../lists/listKindLabel'
 import { ActionMenu } from '../components/ActionMenu'
@@ -10,10 +11,11 @@ import './PendingInvitations.css'
 type PendingInvitationsProps = ReturnType<typeof useInvitations> & {
   invitationLink: InvitationLink | null
   dismissInvitationLink: () => void
+  onDone: () => void
 }
 
 export function PendingInvitations({
-  invitationLink, dismissInvitationLink, invitations, loading, loaded,
+  invitationLink, dismissInvitationLink, onDone, invitations, loading, loaded,
   loadError, actionError, busy, refresh, act,
 }: PendingInvitationsProps) {
   const linkedId = invitationLink?.id
@@ -35,13 +37,18 @@ export function PendingInvitations({
   if (!invitationLink && !invitations.length && !loadError && !actionError && !busy) return null
 
   return (
-    <section className="online-lists pending-invitations" aria-label="Invitations">
-      <div className="online-lists-heading">
-        <h2>Invitations{invitations.length > 0 ? ` (${invitations.length})` : ''}</h2>
-        <button type="button" className="secondary-button compact-button" disabled={loading || busy}
-          onClick={() => void refresh()}>
-          {loading ? 'Refreshing' : 'Refresh'}
-        </button>
+    <main className="app-shell">
+      <section className="auth-panel list-panel pending-invitations" aria-label="Invitations">
+      <div className="list-header">
+        <h1>Invitations{invitations.length > 0 ? ` (${invitations.length})` : ''}</h1>
+        <div className="sharing-navigation">
+          <button type="button" className="secondary-button compact-button" disabled={loading || busy}
+            onClick={() => void refresh()}>
+            {loading ? 'Refreshing' : 'Refresh'}
+          </button>
+          <button type="button" className="secondary-button compact-button" disabled={busy}
+            onClick={onDone}>Done</button>
+        </div>
       </div>
       {invitationLink && (!linkedId || (loaded && !loading && !linkedInvitation)) && (
         <div className="invitation-card">
@@ -73,7 +80,7 @@ export function PendingInvitations({
               className="secondary"
               title={new Date(invitation.expires_at).toLocaleString('en-AU')}
             >
-              Expires {new Date(invitation.expires_at).toLocaleDateString('en-AU')}
+              Expires {formatInvitationDate(invitation.expires_at)}
             </p>
           )}
           <div className="invitation-actions">
@@ -93,6 +100,7 @@ export function PendingInvitations({
           </div>
         </article>
       ))}
-    </section>
+      </section>
+    </main>
   )
 }

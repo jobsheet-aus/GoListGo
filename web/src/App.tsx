@@ -26,6 +26,8 @@ const DEFAULT_LIST_KIND = 'SHOPPING'
 function App() {
   const [message, setMessage] = useState<FeedbackMessage | null>(null)
   const [sharingOpen, setSharingOpen] = useState(false)
+  const [invitationView, setInvitationView] =
+    useState<boolean | null>(null)
   const [blockedSendersOpen, setBlockedSendersOpen] = useState(false)
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
@@ -75,6 +77,7 @@ function App() {
   }, [])
 
   const resetAccountUi = useCallback(() => {
+    setInvitationView(null)
     setSupportOpen(false)
     setAccountSettingsOpen(false)
     setBlockedSendersOpen(false)
@@ -573,6 +576,31 @@ function App() {
     )
   }
 
+  const invitationCount = invitationState.invitations.length
+
+  const hasInvitationContent = Boolean(
+    invitationLink ||
+    invitationCount ||
+    invitationState.loadError ||
+    invitationState.actionError ||
+    invitationState.busy
+  )
+
+  const showInvitations =
+    hasInvitationContent &&
+    invitationView !== false &&
+    !selectedSnapshot?.list &&
+    (
+      invitationView === true ||
+      invitationLink !== null ||
+      (!listsLoading && onlineLists.length === 0)
+    )
+
+  function openInvitations() {
+    showMyLists()
+    setInvitationView(true)
+  }
+
   let workspace = null
 
   if (supportOpen) {
@@ -609,6 +637,16 @@ function App() {
         getAccountGeneration={getAccountGeneration}
         isCurrentAccount={isCurrentAccount}
         onDone={() => setBlockedSendersOpen(false)}
+      />
+    )
+  } else if (showInvitations) {
+    workspace = (
+      <PendingInvitations
+        key={`${session.user.id}:${accountEpoch}`}
+        {...invitationState}
+        invitationLink={invitationLink}
+        dismissInvitationLink={dismissInvitationLink}
+        onDone={showMyLists}
       />
     )
   } else if (selectedSnapshot?.list) {
@@ -680,6 +718,7 @@ function App() {
   }
 
   function showMyLists() {
+    setInvitationView(false)
     setSupportOpen(false)
     setAccountSettingsOpen(false)
     setBlockedSendersOpen(false)
@@ -750,14 +789,24 @@ function App() {
             ? undefined
             : selectedSnapshot?.list?.id
         }
-        invitations={(
-          <PendingInvitations
-            key={session.user.id}
-            {...invitationState}
-            invitationLink={invitationLink}
-            dismissInvitationLink={dismissInvitationLink}
-          />
-        )}
+        invitations={hasInvitationContent ? (
+          <button
+            type="button"
+            className="secondary-button compact-button invitation-navigation"
+            aria-current={
+              showInvitations &&
+              !supportOpen &&
+              !accountSettingsOpen &&
+              !blockedSendersOpen
+                ? 'page'
+                : undefined
+            }
+            disabled={busy || mutationBusy || listCreating}
+            onClick={openInvitations}
+          >
+            Invitations{invitationCount > 0 ? ` (${invitationCount})` : ''}
+          </button>
+        ) : null}
         listsLoading={listsLoading}
         listCreating={listCreating}
         setCreatingList={setCreatingList}
@@ -772,6 +821,7 @@ function App() {
         reorderPersonalLists={reorderPersonalLists}
         snapshotLoading={snapshotLoading || mutationBusy || busy}
         openOnlineList={async id => {
+          setInvitationView(false)
           setSupportOpen(false)
           setAccountSettingsOpen(false)
           setBlockedSendersOpen(false)

@@ -1,49 +1,62 @@
-.pending-invitations {
-  font-size: calc(0.8125 * var(--interface-unit));
+.workspace-sidebar .invitation-navigation {
+  width: 100%;
+  min-height: calc(2.75 * var(--interface-unit));
+  padding: calc(0.5 * var(--interface-unit));
+  text-align: left;
+  font-size: max(12px, 0.875rem);
+  font-weight: 600;
+  border: 1px solid var(--workspace-line);
+  background: #fff;
+}
+
+.workspace-sidebar .invitation-navigation[aria-current="page"] {
+  border-color: #c4e1eb;
+  background: #e1eff5;
+}
+
+.workspace-shell .pending-invitations {
+  font-size: var(--interface-unit);
   line-height: 1.5;
 }
 
 .pending-invitations .invitation-card {
   display: grid;
-  gap: calc(0.3125 * var(--interface-unit));
-  padding: calc(0.625 * var(--interface-unit));
+  gap: calc(0.5 * var(--interface-unit));
+  padding: var(--interface-unit);
   border: 1px solid var(--workspace-line);
-  border-radius: calc(0.375 * var(--interface-unit));
+  border-radius: calc(0.5 * var(--interface-unit));
   background: #fff;
-  margin-block: calc(0.25 * var(--interface-unit));
   overflow-wrap: anywhere;
+}
+
+.pending-invitations .invitation-card > strong {
+  font-size: calc(1.125 * var(--interface-unit));
+  font-weight: 600;
 }
 
 .pending-invitations .invitation-card p {
   margin: 0;
-  font-size: calc(0.75 * var(--interface-unit));
+  font-size: calc(0.875 * var(--interface-unit));
 }
 
 .invitation-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: calc(0.25 * var(--interface-unit));
-  margin-top: calc(0.25 * var(--interface-unit));
+  gap: calc(0.5 * var(--interface-unit));
+  margin-top: calc(0.5 * var(--interface-unit));
 }
 
 .workspace-shell .invitation-actions > button {
   flex: 0 0 auto;
   width: auto;
-  min-height: calc(1.875 * var(--interface-unit));
-  padding: calc(0.25 * var(--interface-unit)) calc(0.5 * var(--interface-unit));
-  border-radius: calc(0.3125 * var(--interface-unit));
-  font-size: calc(0.75 * var(--interface-unit));
-  line-height: calc(1.125 * var(--interface-unit));
+  min-height: calc(2.25 * var(--interface-unit));
+  padding: calc(0.375 * var(--interface-unit))
+    calc(0.75 * var(--interface-unit));
+  font-size: max(12px, calc(0.875 * var(--interface-unit)));
   font-weight: 500;
 }
 
 .invitation-actions > .action-menu {
   margin-left: auto;
-}
-
-.workspace-shell .invitation-actions .action-menu-trigger {
-  width: calc(1.75 * var(--interface-unit));
-  height: calc(1.875 * var(--interface-unit));
-  min-height: calc(1.875 * var(--interface-unit));
 }

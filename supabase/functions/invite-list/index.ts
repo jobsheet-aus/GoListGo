@@ -154,9 +154,8 @@ async function sendInvitationEmail(
 
     const expiry = new Intl.DateTimeFormat("en-AU", {
         dateStyle: "long",
-        timeStyle: "short",
         timeZone: "UTC",
-    }).format(new Date(invitation.expires_at)) + " UTC";
+    }).format(new Date(invitation.expires_at));
 
     const sender = escapeHtml(invitation.sender_display_name);
     const senderEmail = escapeHtml(invitation.sender_email);
@@ -177,65 +176,60 @@ async function sendInvitationEmail(
             body: JSON.stringify({
                 ...EMAIL_IDENTITY,
                 to: [invitation.recipient_email],
-                subject: "You've been invited to join a list on GoListGo",
+                subject: "You've been invited to share a list on GoListGo",
 
                 text: [
                     "GoListGo",
-                    `${invitation.sender_display_name} (${invitation.sender_email}) has invited you to join the following shared list:`,
+                    `${invitation.sender_display_name} (${invitation.sender_email}) has invited you to share a list.`,
                     invitation.list_name,
-                    "You can view and update shared lists from your computer, tablet or phone.",
+                    "View and update this list together from your computer, tablet or phone.",
                     `View invitation: ${url}`,
                     `Sign in using ${invitation.recipient_email} to accept the invitation.`,
-                    `This invitation expires on ${expiry}.`,
+                    `Expires ${expiry}`,
                     "If you were not expecting this invitation, you can safely ignore this email.",
                     "https://golistgo.net",
                 ].join("\n\n"),
 
                 html: `
-                    <div style="font-family:Arial,sans-serif;line-height:1.5;color:#1f2937">
-                        <h2>GoListGo</h2>
+                    <div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#20303d;max-width:560px;margin:0 auto;padding:24px">
+                        <h2 style="font-size:24px;margin:0 0 24px;color:#087ea4">GoListGo</h2>
+
+                        <h1 style="font-size:22px;margin:0 0 12px">You've been invited</h1>
 
                         <p>
                             <strong>${sender}</strong>
-                            (${senderEmail}) has invited you
-                            to join the following shared list:
+                            (${senderEmail}) has invited you to share a list.
                         </p>
 
-                        <h3>${listName}</h3>
+                        <div style="background:#f5f7f9;border:1px solid #dce4ea;border-radius:8px;padding:18px;margin:20px 0">
+                            <h2 style="font-size:20px;margin:0 0 4px">${listName}</h2>
+                            <div style="font-size:13px;color:#64748b">Shared list invitation</div>
+                        </div>
 
                         <p>
-                            You can view and update shared lists
-                            from your computer, tablet or phone.
+                            View and update this list together from your
+                            computer, tablet or phone.
                         </p>
 
                         <p style="margin:24px 0">
-                            <a href="${safeUrl}"
-                               style="display:inline-block;padding:12px 18px;background:#087ea4;color:#ffffff;text-decoration:none;border-radius:6px">
+                            <a href="${safeUrl}" style="display:inline-block;background:#087ea4;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold">
                                 View invitation
                             </a>
                         </p>
 
                         <p>
-                            Sign in using
-                            <strong>${recipientEmail}</strong>
+                            Sign in using <strong>${recipientEmail}</strong>
                             to accept the invitation.
                         </p>
 
-                        <p>
-                            This invitation expires on
-                            ${escapeHtml(expiry)}.
+                        <p style="color:#64748b;font-size:13px">
+                            Expires ${expiry}
                         </p>
 
-                        <p>
-                            If you were not expecting this invitation,
-                            you can safely ignore this email.
-                        </p>
-
-                        <hr style="border:0;border-top:1px solid #e5e7eb">
-
-                        <p style="font-size:13px;color:#6b7280">
-                            <a href="https://golistgo.net">golistgo.net</a>
-                        </p>
+                        <div style="border-top:1px solid #dce4ea;margin-top:24px;padding-top:16px;font-size:13px;color:#64748b">
+                            <p>If you were not expecting this invitation, you can safely ignore this email.</p>
+                            <a href="https://golistgo.net" style="color:#087ea4">golistgo.net</a>
+                        </div>
                     </div>
                 `,
             }),

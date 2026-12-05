@@ -91,8 +91,8 @@ export async function sendInvitation(listId: string, email: string, resendInvita
     throw new SharingOperationError('Could not confirm invitation outcome')
   }
   return data.emailAccepted
-    ? feedback('Email accepted by delivery provider', 'success')
-    : feedback('Invitation saved, but email submission is unconfirmed', 'warning')
+    ? feedback('Invitation sent', 'success')
+    : feedback('Invitation saved, but email delivery could not be confirmed', 'warning')
 }
 
 export async function cancelInvitation(listId: string, id: string) {

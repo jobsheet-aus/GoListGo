@@ -1,3 +1,4 @@
+import { formatInvitationDate } from './invitationDate'
 import { Feedback } from '../components/Feedback'
 import { feedback, type FeedbackMessage } from '../feedback'
 import { useCallback, useEffect, useState } from 'react'
@@ -165,7 +166,7 @@ export function OwnerSharing({ accountId, listId, listName, getAccountGeneration
           return <div className="sharing-invitation" key={invitation.id}>
             <strong>{invitation.invited_email}</strong>
             <p className="secondary">{expired ? 'Expired' : recorded ? 'Awaiting acceptance' : 'Email submission unconfirmed'}</p>
-            <p className="secondary">Expires {new Date(invitation.expires_at).toLocaleString('en-AU')}</p>
+            <p className="secondary">Expires {formatInvitationDate(invitation.expires_at)}</p>
             <div className="sharing-navigation">
               {!expired && <button type="button" className="secondary-button compact-button" disabled={disabled}
                 onClick={() => void act(() => sendInvitation(listId, invitation.invited_email, invitation.id), 'Could not confirm invitation outcome')}>Resend</button>}
