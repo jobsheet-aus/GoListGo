@@ -30,6 +30,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 internal fun SharingScreen(
@@ -44,12 +49,22 @@ internal fun SharingScreen(
     onClose: () -> Unit,
     onReload: () -> Unit,
     onSendInvitation: () -> Unit,
+    onResendInvitation: (String) -> Unit,
+    feedback: FeedbackMessage?,
     onCancelInvitation: (String) -> Unit,
     onRemoveMember: (String) -> Unit
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val isOwner = list.onlineState == "ONLINE_OWNER"
+    var currentTime by remember { mutableStateOf(Instant.now()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            currentTime = Instant.now()
+            delay(60_000)
+        }
+    }
     var pendingCancellation by remember(list.id, authState.userId) { mutableStateOf<SentInvitationSummary?>(null) }
     var pendingRemoval by remember(list.id, authState.userId) { mutableStateOf<SharedListMember?>(null) }
     val canManage = isOwner && authState.isSignedIn && !busy &&
@@ -83,7 +98,8 @@ internal fun SharingScreen(
         it.email?.trim()?.equals(email, ignoreCase = true) == true
     } == true
     val duplicatePending = info?.pendingInvitations?.any {
-        it.invitedEmail.trim().equals(email, ignoreCase = true)
+        !it.isExpired(currentTime) &&
+            it.invitedEmail.trim().equals(email, ignoreCase = true)
     } == true
     val duplicateSelf = authState.email?.trim()
         ?.equals(email, ignoreCase = true) == true
@@ -177,18 +193,56 @@ internal fun SharingScreen(
                     Text("Available online", fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("People with access", fontWeight = FontWeight.SemiBold)
+                feedback?.let {
+                    Feedback(it)
+                    Spacer(Modifier.height(16.dp))
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "People with access",
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        enabled = !busy && !sharedListInfoLoading,
+                        onClick = onReload
+                    ) {
+                        Text(
+                            if (sharedListInfoLoading)
+                                "Refreshing"
+                            else
+                                "Refresh"
+                        )
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 when {
                     !authState.isSignedIn -> Text("Sign in to view sharing details")
                     sharedListInfoLoading && info == null -> Text("Loading members")
-                    sharedListInfoError != null -> {
-                        Text(sharedListInfoError ?: "Could not load sharing details")
+                    sharedListInfoError != null && info == null -> {
+                        Feedback(
+                            FeedbackMessage(
+                                sharedListInfoError,
+                                FeedbackSeverity.ERROR
+                            )
+                        )
                         TextButton(onClick = onReload) {
                             Text("Retry")
                         }
                     }
                     info != null -> {
+                        sharedListInfoError?.let {
+                            Feedback(
+                                FeedbackMessage(
+                                    it,
+                                    FeedbackSeverity.ERROR
+                                )
+                            )
+                        }
                         Column(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
@@ -240,14 +294,82 @@ internal fun SharingScreen(
                         }
                     }
                 }
-                if (isOwner && info != null && info.pendingInvitations.isNotEmpty()) {
+                if (isOwner && info != null) {
                     Spacer(Modifier.height(20.dp))
-                    Text("Pending invitations", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Pending invitations",
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    if (info.pendingInvitations.isEmpty()) {
+                        Text(
+                            "No pending invitations",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp
+                        )
+                    }
+
                     info.pendingInvitations.forEach { pending ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(pending.invitedEmail, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
-                            TextButton(enabled = canManage, onClick = { pendingCancellation = pending }) {
-                                Text("Cancel")
+                        val expired = pending.isExpired(currentTime)
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                                .border(
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme
+                                        .outlineVariant.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .padding(12.dp)
+                        ) {
+                            Text(
+                                pending.invitedEmail,
+                                fontWeight = FontWeight.Medium
+                            )
+
+                            Text(
+                                when {
+                                    expired -> "Expired"
+                                    pending.emailStatus ==
+                                        InvitationEmailStatus.ACCEPTED ->
+                                        "Awaiting acceptance"
+                                    else -> "Email submission unconfirmed"
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp
+                            )
+
+                            Text(
+                                "Expires " + formatInvitationDate(pending.expiresAt),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                if (!expired) {
+                                    TextButton(
+                                        enabled = canManage,
+                                        onClick = {
+                                            onResendInvitation(pending.id)
+                                        }
+                                    ) {
+                                        Text("Resend")
+                                    }
+                                }
+
+                                TextButton(
+                                    enabled = canManage,
+                                    onClick = {
+                                        pendingCancellation = pending
+                                    }
+                                ) {
+                                    Text("Cancel")
+                                }
                             }
                         }
                     }
@@ -260,7 +382,9 @@ internal fun SharingScreen(
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = invitationEmail,
-                        onValueChange = onEmailChange,
+                        onValueChange = {
+                            if (it.length <= 254) onEmailChange(it)
+                        },
                         label = { Text("Email address") },
                         singleLine = true,
                         enabled = !busy,
@@ -346,3 +470,14 @@ internal fun OnlineAvailabilityDialog(
         }
     )
 }
+
+
+internal fun formatInvitationDate(value: String): String =
+    Instant.parse(value)
+        .atZone(ZoneId.systemDefault())
+        .format(
+            DateTimeFormatter.ofPattern(
+                "d MMM yyyy",
+                Locale.forLanguageTag("en-AU")
+            )
+        )

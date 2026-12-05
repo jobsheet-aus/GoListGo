@@ -1049,6 +1049,9 @@ private fun GoListGoApp(
         mutableStateOf<String?>(null)
     }
     var sharingReloadGeneration by remember { mutableStateOf(0) }
+    var sharingFeedback by remember(sharingController.listId, authState.userId) {
+        mutableStateOf<FeedbackMessage?>(null)
+    }
     val uriHandler = LocalUriHandler.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -1119,57 +1122,131 @@ private fun GoListGoApp(
         sharingController.open(listId, list.onlineState == "LOCAL")
     }
 
-    LaunchedEffect(sharingController.listId, sharingController.phase, authState.userId, sharingReloadGeneration) {
+    LaunchedEffect(
+        sharingController.listId,
+        sharingController.phase,
+        authState.userId,
+        sharingReloadGeneration,
+        onlineDiscoveryGeneration,
+        foregroundResumeSignal,
+        sharingController.busy
+    ) {
         val listId = sharingController.listId
-        sharedListInfo = null
-        sharedListInfoError = null
-        sharedListInfoLoading = false
-        if (listId == null || sharingController.phase != SharingPhase.MANAGING) return@LaunchedEffect
-        val list = lists.firstOrNull { it.id == listId }
             ?: return@LaunchedEffect
-        if (list.onlineState == "LOCAL" || !authState.isSignedIn) {
-            return@LaunchedEffect
-        }
+        val accountId = authState.userId
+            ?: return@LaunchedEffect
+
+        if (sharingController.phase != SharingPhase.MANAGING ||
+            sharingController.busy ||
+            lists.none {
+                it.id == listId && it.onlineState != "LOCAL"
+            }
+        ) return@LaunchedEffect
+
+        fun current(): Boolean =
+            authRepository.currentUserId() == accountId &&
+                sharingController.listId == listId &&
+                sharingController.phase == SharingPhase.MANAGING &&
+                lists.any {
+                    it.id == listId && it.onlineState != "LOCAL"
+                }
+
         sharedListInfoLoading = true
+        sharedListInfoError = null
+
         try {
-            sharedListInfo = sharingRepository.loadSharedListInfo(listId)
+            val refreshed = sharingRepository.loadSharedListInfo(listId)
+
+            if (current()) {
+                sharedListInfo = refreshed
+            }
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
-            Log.e("GoListGoSharing", "Could not load sharing details", exception)
-            sharedListInfoError = "Could not load sharing details"
+            Log.e(
+                "GoListGoSharing",
+                "Could not load sharing details",
+                exception
+            )
+
+            if (current()) {
+                sharedListInfoError = "Could not load sharing details"
+            }
         } finally {
-            sharedListInfoLoading = false
+            if (current()) {
+                sharedListInfoLoading = false
+            }
         }
     }
 
     fun reloadSharingInfo(listId: String) {
-        if (sharingController.listId == listId) {
+        if (sharingController.listId == listId &&
+            !sharingController.busy
+        ) {
             sharedListInfoLoading = true
             sharingReloadGeneration += 1
         }
     }
 
-    fun manageSharingAccess(listId: String, operation: suspend () -> Unit) {
+    fun manageSharingAccess(
+        listId: String,
+        failure: String,
+        clearEmail: Boolean = false,
+        operation: suspend () -> FeedbackMessage
+    ) {
         val accountId = authState.userId ?: return
-        if (sharingController.busy || sharingController.listId != listId ||
-            sharingController.phase != SharingPhase.MANAGING ||
-            sharedListInfoLoading || sharedListInfoError != null ||
-            lists.none { it.id == listId && it.onlineState == "ONLINE_OWNER" } ||
-            authRepository.currentUserId() != accountId) return
+
+        fun current(): Boolean =
+            authRepository.currentUserId() == accountId &&
+                sharingController.listId == listId &&
+                sharingController.phase == SharingPhase.MANAGING &&
+                lists.any {
+                    it.id == listId && it.onlineState == "ONLINE_OWNER"
+                }
+
+        if (sharingController.busy ||
+            sharedListInfoLoading ||
+            sharedListInfoError != null ||
+            sharedListInfo == null ||
+            !current()
+        ) return
+
         sharingController.managingAccess = true
+        sharingFeedback = null
+
         coroutineScope.launch {
             try {
-                check(authRepository.currentUserId() == accountId)
-                operation()
+                if (!current()) return@launch
+
+                val result = operation()
+
+                if (current()) {
+                    sharingFeedback = result
+                    if (clearEmail) {
+                        sharingController.invitationEmail = ""
+                    }
+                }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                Log.e("GoListGoSharing", "Could not update list access", exception)
-                Toast.makeText(context, "Could not update access. Check sharing details", Toast.LENGTH_LONG).show()
+                Log.e(
+                    "GoListGoSharing",
+                    "Could not update list access",
+                    exception
+                )
+
+                if (current()) {
+                    sharingFeedback = FeedbackMessage(
+                        failure,
+                        FeedbackSeverity.ERROR
+                    )
+                }
             } finally {
+                if (current()) {
+                    sharedListInfoLoading = true
+                }
+
                 sharingController.managingAccess = false
-                reloadSharingInfo(listId)
             }
         }
     }
@@ -3955,59 +4032,94 @@ private fun GoListGoApp(
                         onEmailChange = { sharingController.invitationEmail = it },
                         onClose = sharingController::close,
                         onReload = { reloadSharingInfo(list.id) },
+                        feedback = sharingFeedback,
                         onCancelInvitation = { invitationId ->
-                            if (info?.pendingInvitations?.any { it.id == invitationId } == true) {
-                                manageSharingAccess(list.id) { sharingRepository.cancelInvitation(list.id, invitationId) }
+                            if (sharedListInfo?.pendingInvitations?.any {
+                                    it.id == invitationId
+                                } == true
+                            ) {
+                                manageSharingAccess(
+                                    list.id,
+                                    "Could not cancel invitation"
+                                ) {
+                                    sharingRepository.cancelInvitation(
+                                        list.id,
+                                        invitationId
+                                    )
+                                    FeedbackMessage(
+                                        "Invitation cancelled",
+                                        FeedbackSeverity.SUCCESS
+                                    )
+                                }
                             }
                         },
                         onRemoveMember = { userId ->
-                            if (info?.members?.any { it.userId == userId && it.role == "member" } == true && userId != authState.userId) {
-                                manageSharingAccess(list.id) { sharingRepository.removeMember(list.id, userId) }
+                            if (sharedListInfo?.members?.any {
+                                    it.userId == userId &&
+                                        it.role == "member"
+                                } == true &&
+                                userId != authState.userId
+                            ) {
+                                manageSharingAccess(
+                                    list.id,
+                                    "Could not remove member"
+                                ) {
+                                    sharingRepository.removeMember(
+                                        list.id,
+                                        userId
+                                    )
+                                    FeedbackMessage(
+                                        "Member removed",
+                                        FeedbackSeverity.SUCCESS
+                                    )
+                                }
+                            }
+                        },
+                        onResendInvitation = { invitationId ->
+                            val invitation = sharedListInfo
+                                ?.pendingInvitations
+                                ?.firstOrNull {
+                                    it.id == invitationId && !it.isExpired()
+                                }
+
+                            if (invitation != null) {
+                                manageSharingAccess(
+                                    list.id,
+                                    "Could not confirm invitation outcome"
+                                ) {
+                                    invitationRepository.sendInvitation(
+                                        listId = list.id,
+                                        email = invitation.invitedEmail,
+                                        resendInvitationId = invitation.id
+                                    ).toFeedback()
+                                }
                             }
                         },
                         onSendInvitation = sendInvitation@{
-                            if (sharingController.busy || !authState.isSignedIn ||
-                                list.onlineState != "ONLINE_OWNER" || sharedListInfoLoading ||
-                                sharedListInfoError != null || info == null ||
-                                authRepository.currentUserId() != authState.userId) return@sendInvitation
-                            val targetEmail = sharingController.invitationEmail.trim().lowercase()
-                            // Re-check the current state on tap before any network call.
+                            val targetEmail = sharingController
+                                .invitationEmail.trim()
+
                             if (targetEmail.isBlank() ||
-                                info?.pendingInvitations?.any {
-                                    it.invitedEmail.equals(targetEmail, true)
+                                targetEmail.length > 254 ||
+                                sharedListInfo?.pendingInvitations?.any {
+                                    !it.isExpired() &&
+                                        it.invitedEmail.equals(targetEmail, true)
                                 } == true ||
-                                info?.members?.any {
+                                sharedListInfo?.members?.any {
                                     it.email?.equals(targetEmail, true) == true
                                 } == true ||
                                 authState.email?.equals(targetEmail, true) == true
                             ) return@sendInvitation
-                            sharingController.sendingInvitation = true
-                            coroutineScope.launch {
-                                try {
-                                    invitationRepository.sendInvitation(
-                                        listId = list.id,
-                                        email = targetEmail
-                                    )
-                                    sharingController.invitationEmail = ""
-                                    Toast.makeText(
-                                        context, "Invitation sent", Toast.LENGTH_SHORT
-                                    ).show()
-                                } catch (exception: CancellationException) {
-                                    throw exception
-                                } catch (exception: Exception) {
-                                    Log.e(
-                                        "GoListGoSharing",
-                                        "Could not send invitation", exception
-                                    )
-                                    Toast.makeText(
-                                        context,
-                                        "Could not send invitation. Check sharing details",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } finally {
-                                    sharingController.sendingInvitation = false
-                                    reloadSharingInfo(list.id)
-                                }
+
+                            manageSharingAccess(
+                                list.id,
+                                "Could not confirm invitation outcome",
+                                clearEmail = true
+                            ) {
+                                invitationRepository.sendInvitation(
+                                    listId = list.id,
+                                    email = targetEmail
+                                ).toFeedback()
                             }
                         }
                     )
