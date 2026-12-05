@@ -228,7 +228,7 @@ internal fun PendingInvitationsScreen(
 
                     val senderName = invitation.inviterDisplayName
                         .takeUnless {
-                            it.isBlank() || it.endsWith("@")
+                            requiresDisplayName(it)
                         } ?: "a GoListGo user"
 
                     Text("Invited by $senderName")

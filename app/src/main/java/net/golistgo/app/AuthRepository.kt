@@ -81,6 +81,8 @@ class AuthRepository(
     suspend fun signOut() {
         try {
             client.auth.signOut()
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
         } catch (error: Exception) {
             client.auth.clearSession()
         }

@@ -48,6 +48,7 @@ internal fun AuthDialog(
     onOpenNotificationSettings: () -> Unit,
     onDeleteOnlineAccount: () -> Unit,
     onSignedIn: () -> Unit,
+    continueAfterProfile: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -67,24 +68,33 @@ internal fun AuthDialog(
     var message by remember {
         mutableStateOf<String?>(null)
     }
-    var profile by remember {
+    var profile by remember(authState.userId) {
         mutableStateOf<Profile?>(null)
     }
-    var profileLoaded by remember {
+    var profileLoaded by remember(authState.userId) {
         mutableStateOf(false)
     }
-    var displayName by remember {
+    var displayName by remember(authState.userId) {
         mutableStateOf("")
     }
-    var editingDisplayName by remember {
+    var editingDisplayName by remember(authState.userId) {
         mutableStateOf(false)
     }
-    var displayNameEdit by remember {
+    var displayNameEdit by remember(authState.userId) {
         mutableStateOf(TextFieldValue(""))
     }
+    var profileLoadAttempt by remember(authState.userId) {
+        mutableStateOf(0)
+    }
+
+    var awaitingProfileCompletion by remember {
+        mutableStateOf(false)
+    }
+
     LaunchedEffect(
         authState.initialized,
-        authState.userId
+        authState.userId,
+        profileLoadAttempt
     ) {
         if (!authState.initialized) {
             return@LaunchedEffect
@@ -100,12 +110,28 @@ internal fun AuthDialog(
             message = null
 
             try {
-                profile = profileRepository.loadOrCreateMyProfile()
-                displayName = profile?.displayName ?: ""
-                profileLoaded = true
+                val accountId = requireNotNull(authState.userId)
+                val result = profileRepository.loadMyProfile(accountId)
+
+                if (repository.currentUserId() == accountId) {
+                    profile = result
+                    displayName = result?.displayName
+                        ?.takeUnless { requiresDisplayName(it) }
+                        .orEmpty()
+                    profileLoaded = true
+
+                    if (!requiresDisplayName(result?.displayName) &&
+                        (awaitingProfileCompletion || continueAfterProfile)
+                    ) {
+                        awaitingProfileCompletion = false
+                        onSignedIn()
+                    }
+                }
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
             } catch (error: Exception) {
-                message =
-                    "Could not load online account details"
+                profileLoaded = false
+                message = "Could not load online account details"
             } finally {
                 busy = false
             }
@@ -145,9 +171,32 @@ internal fun AuthDialog(
                     Text("Loading account")
                 } else if (authState.isSignedIn) {
                     if (!profileLoaded) {
-                        Text("Loading account profile")
-                    } else if (profile == null) {
-                        Text("What should we call you?")
+                        if (busy) {
+                            Text("Loading account profile")
+                        } else {
+                            TextButton(
+                                onClick = {
+                                    profileLoadAttempt += 1
+                                }
+                            ) {
+                                Text("Retry")
+                            }
+                        }
+                    } else if (
+                        requiresDisplayName(profile?.displayName)
+                    ) {
+                        Text("Choose your display name")
+
+                        Text(
+                            "This is how other people will identify you when sharing lists."
+                        )
+
+                        authState.email?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(16.dp))
 
@@ -161,7 +210,7 @@ internal fun AuthDialog(
                         OutlinedTextField(
                             value = displayName,
                             onValueChange = { value ->
-                                if (value.length <= 50) {
+                                if (value.length <= DISPLAY_NAME_MAX_LENGTH) {
                                     displayName = value
                                     message = null
                                 }
@@ -180,12 +229,28 @@ internal fun AuthDialog(
 
                                 coroutineScope.launch {
                                     try {
-                                        profile =
+                                        val accountId =
+                                            requireNotNull(authState.userId)
+
+                                        val saved =
                                             profileRepository.saveMyDisplayName(
-                                                displayName
+                                                displayName,
+                                                accountId
                                             )
-                                        displayName =
-                                            profile?.displayName ?: displayName
+
+                                        if (repository.currentUserId() == accountId) {
+                                            profile = saved
+                                            displayName = saved.displayName
+
+                                            if (awaitingProfileCompletion ||
+                                                continueAfterProfile
+                                            ) {
+                                                awaitingProfileCompletion = false
+                                                onSignedIn()
+                                            }
+                                        }
+                                    } catch (error: kotlinx.coroutines.CancellationException) {
+                                        throw error
                                     } catch (error: Exception) {
                                         message =
                                             "Could not save display name"
@@ -196,9 +261,9 @@ internal fun AuthDialog(
                             },
                             enabled =
                                 !busy &&
-                                    displayName.trim().isNotEmpty()
+                                    !requiresDisplayName(displayName)
                         ) {
-                            Text("Save")
+                            Text("Continue")
                         }
                     } else {
                         Row(
@@ -427,7 +492,7 @@ internal fun AuthDialog(
 
                                         emailVerification.clear()
                                         code = ""
-                                        onSignedIn()
+                                        awaitingProfileCompletion = true
                                         message = null
                                     } catch (error: kotlinx.coroutines.CancellationException) {
                                         throw error
@@ -496,7 +561,7 @@ internal fun AuthDialog(
                     OutlinedTextField(
                         value = displayNameEdit,
                         onValueChange = { value ->
-                            if (value.text.length <= 50) {
+                            if (value.text.length <= DISPLAY_NAME_MAX_LENGTH) {
                                 displayNameEdit = value
                                 message = null
                             }
@@ -510,15 +575,29 @@ internal fun AuthDialog(
             },
             confirmButton = {
                 TextButton(
-                    enabled = !busy && displayNameEdit.text.trim().isNotEmpty(),
+                    enabled = !busy &&
+                        !requiresDisplayName(displayNameEdit.text) &&
+                        displayNameEdit.text.trim() != profile?.displayName,
                     onClick = {
                         busy = true
                         message = null
                         coroutineScope.launch {
                             try {
-                                profile = profileRepository.saveMyDisplayName(displayNameEdit.text)
-                                displayName = profile?.displayName ?: displayName
-                                editingDisplayName = false
+                                val accountId =
+                                    requireNotNull(authState.userId)
+
+                                val saved =
+                                    profileRepository.saveMyDisplayName(
+                                        displayNameEdit.text,
+                                        accountId
+                                    )
+
+                                if (repository.currentUserId() == accountId) {
+                                    profile = saved
+                                    displayName = saved.displayName
+                                    editingDisplayName = false
+                                    message = "Display name saved"
+                                }
                             } catch (error: kotlinx.coroutines.CancellationException) {
                                 throw error
                             } catch (error: Exception) {

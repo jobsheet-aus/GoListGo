@@ -29,47 +29,33 @@ private data class ProfileUpsert(
 class ProfileRepository(
     private val client: SupabaseClient = GoListGoSupabase.client
 ) {
-    suspend fun loadMyProfile(): Profile? {
-        val userId =
+    suspend fun loadMyProfile(
+        expectedAccountId: String =
             client.auth.currentSessionOrNull()?.user?.id
-                ?: return null
+                ?: error("Not signed in")
+    ): Profile? {
+        requireCurrentAccount(expectedAccountId)
 
-        return client
+        val result = client
             .from("profiles")
             .select {
                 filter {
-                    eq("user_id", userId)
+                    eq("user_id", expectedAccountId)
                 }
             }
             .decodeSingleOrNull<Profile>()
+
+        requireCurrentAccount(expectedAccountId)
+
+        return result
     }
 
-    suspend fun loadOrCreateMyProfile(): Profile? {
-        val session =
-            client.auth.currentSessionOrNull()
-                ?: return null
-
-        val existingProfile = loadMyProfile()
-
-        if (existingProfile != null) {
-            return existingProfile
+    private fun requireCurrentAccount(accountId: String) {
+        check(
+            client.auth.currentSessionOrNull()?.user?.id == accountId
+        ) {
+            "Account changed"
         }
-
-        val email =
-            session.user?.email
-                ?: error("Authenticated email required")
-
-        val localPart =
-            email.substringBefore("@").trim()
-
-        val fallbackBase =
-            localPart
-                .ifEmpty { "user" }
-                .take(49)
-
-        return saveMyDisplayName(
-            "$fallbackBase@"
-        )
     }
 
     suspend fun loadProfiles(userIds: Set<String>): Map<String, Profile> {
@@ -93,32 +79,35 @@ class ProfileRepository(
             }
     }
 
-    suspend fun saveMyDisplayName(displayName: String): Profile {
-        val userId =
+    suspend fun saveMyDisplayName(
+        displayName: String,
+        expectedAccountId: String =
             client.auth.currentSessionOrNull()?.user?.id
                 ?: error("Not signed in")
+    ): Profile {
+        requireCurrentAccount(expectedAccountId)
 
         val trimmedName = displayName.trim()
 
-        require(trimmedName.isNotEmpty()) {
-            "Display name cannot be empty"
+        require(!requiresDisplayName(trimmedName)) {
+            "Invalid display name"
         }
 
-        require(trimmedName.length <= 50) {
-            "Display name cannot be longer than 50 characters"
-        }
-
-        return client
+        val result = client
             .from("profiles")
             .upsert(
                 ProfileUpsert(
-                    userId = userId,
+                    userId = expectedAccountId,
                     displayName = trimmedName
                 )
             ) {
                 onConflict = "user_id"
                 select()
             }
-            .decodeSingle()
+            .decodeSingle<Profile>()
+
+        requireCurrentAccount(expectedAccountId)
+
+        return result
     }
 }

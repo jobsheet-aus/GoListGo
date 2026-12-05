@@ -700,18 +700,6 @@ private fun GoListGoApp(
             }
         }
 
-        launch {
-            try {
-                profileRepository.loadOrCreateMyProfile()
-            } catch (exception: Exception) {
-                Log.e(
-                    "GoListGoProfile",
-                    "Automatic profile creation failed",
-                    exception
-                )
-            }
-        }
-
         launch { reconcileAccountAccess(accountId) }
 
     }
@@ -1712,9 +1700,36 @@ private fun GoListGoApp(
         if (!authState.initialized) return
         val accountId = authRepository.currentUserId()
         if (accountId == null) {
-            if (sharingController.awaitAuthentication()) showListSharing = true
+            if (sharingController.awaitAuthentication()) {
+                showListSharing = true
+            }
         } else {
-            startOnlineConversion(accountId)
+            if (!sharingController.awaitAuthentication()) return
+
+            coroutineScope.launch {
+                try {
+                    val profile =
+                        profileRepository.loadMyProfile(accountId)
+
+                    if (authRepository.currentUserId() != accountId ||
+                        sharingController.phase != SharingPhase.AUTHENTICATING
+                    ) return@launch
+
+                    if (requiresDisplayName(profile?.displayName)) {
+                        showListSharing = true
+                    } else {
+                        startOnlineConversion(accountId)
+                    }
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    if (authRepository.currentUserId() == accountId &&
+                        sharingController.phase == SharingPhase.AUTHENTICATING
+                    ) {
+                        showListSharing = true
+                    }
+                }
+            }
         }
     }
 
@@ -2055,6 +2070,8 @@ private fun GoListGoApp(
 
         if (showListSharing) {
             AuthDialog(
+                continueAfterProfile =
+                    sharingController.phase == SharingPhase.AUTHENTICATING,
                 emailVerification = emailVerification,
                 repository = authRepository,
                 authState = authState,
@@ -2083,15 +2100,6 @@ private fun GoListGoApp(
                     val signedInAccountId = authRepository.currentUserId()
                     if (pendingSharingId != null) showListSharing = false
                     coroutineScope.launch {
-                        if (pendingSharingId != null) {
-                            try {
-                                profileRepository.loadOrCreateMyProfile()
-                            } catch (exception: CancellationException) {
-                                throw exception
-                            } catch (exception: Exception) {
-                                Log.w("GoListGoProfile", "Could not initialise profile after sign-in", exception)
-                            }
-                        }
                         try {
                             refreshVisibleListSet(store.loadLastActiveListId())
 
