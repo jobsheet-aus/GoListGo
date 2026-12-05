@@ -11,12 +11,7 @@ object GoListGoSupabase {
         supabaseUrl = BuildConfig.SUPABASE_URL,
         supabaseKey = BuildConfig.SUPABASE_KEY
     ) {
-        install(Auth) {
-            scheme = "https"
-            host = "jslist.jobsheet.com.au"
-            defaultRedirectUrl =
-                "https://jslist.jobsheet.com.au/auth/invite"
-        }
+        install(Auth)
         install(Postgrest) {
             defaultSchema = "jsimplelist"
         }

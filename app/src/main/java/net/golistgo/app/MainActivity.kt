@@ -119,7 +119,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import net.golistgo.app.ui.theme.GoListGoTheme
-import io.github.jan.supabase.auth.handleDeeplinks
 import io.github.jan.supabase.realtime.broadcastFlow
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.realtime
@@ -149,7 +148,10 @@ private data class SharingNotificationRoute(
 )
 
 class MainActivity : ComponentActivity() {
-    private var authRefreshSignal by mutableStateOf(0)
+    private var emailInvitationLink by
+        mutableStateOf<InvitationLink?>(null)
+
+    private var emailInvitationLinkSignal by mutableStateOf(0)
     private var foregroundResumeSignal by mutableStateOf(0)
 
     private var sharingNotificationRoute by
@@ -166,13 +168,21 @@ class MainActivity : ComponentActivity() {
             applicationContext
         ).createChannel()
 
-        handleAuthIntent(intent)
+        handleInvitationLinkIntent(intent)
         handleSharingNotificationIntent(intent)
 
         setContent {
             GoListGoTheme {
                 GoListGoApp(
-                    authRefreshSignal = authRefreshSignal,
+                    emailInvitationLink = emailInvitationLink,
+                    emailInvitationLinkSignal = emailInvitationLinkSignal,
+                    onDismissEmailInvitationLink = {
+                        emailInvitationLink = null
+
+                        if (readInvitationLink(intent.dataString) != null) {
+                            intent.data = null
+                        }
+                    },
                     foregroundResumeSignal = foregroundResumeSignal,
                     sharingNotificationRoute =
                         sharingNotificationRoute,
@@ -191,7 +201,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleAuthIntent(intent)
+        handleInvitationLinkIntent(intent)
         handleSharingNotificationIntent(intent)
     }
 
@@ -271,20 +281,14 @@ class MainActivity : ComponentActivity() {
         sharingNotificationRouteSignal += 1
     }
 
-    private fun handleAuthIntent(intent: Intent) {
-        val uri = intent.data
+    private fun handleInvitationLinkIntent(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
 
-        if (
-            uri?.scheme != "https" ||
-            uri.host != "jslist.jobsheet.com.au" ||
-            uri.path != "/auth/invite"
-        ) {
-            return
-        }
+        val link = readInvitationLink(intent.dataString)
+            ?: return
 
-        GoListGoSupabase.client.handleDeeplinks(intent) {
-            authRefreshSignal += 1
-        }
+        emailInvitationLink = link
+        emailInvitationLinkSignal += 1
     }
 }
 
@@ -446,7 +450,9 @@ private val MIGRATION_8_9 = object : Migration(8, 9) {
 
 @Composable
 private fun GoListGoApp(
-    authRefreshSignal: Int,
+    emailInvitationLink: InvitationLink?,
+    emailInvitationLinkSignal: Int,
+    onDismissEmailInvitationLink: () -> Unit,
     foregroundResumeSignal: Int,
     sharingNotificationRoute: SharingNotificationRoute?,
     sharingNotificationRouteSignal: Int
@@ -624,7 +630,7 @@ private fun GoListGoApp(
         }
     }
 
-    LaunchedEffect(database, authRefreshSignal) {
+    LaunchedEffect(database) {
         LegacyDataImporter(
             store = store,
             dao = dao
@@ -704,17 +710,30 @@ private fun GoListGoApp(
 
     }
 
+    var handledSharingNotificationSignal by remember {
+        mutableStateOf(0)
+    }
+
     LaunchedEffect(
         sharingNotificationRouteSignal,
-        activeListRestored
+        activeListRestored,
+        authState.initialized,
+        invitationController
     ) {
-        if (!activeListRestored) {
+        if (!activeListRestored || !authState.initialized) {
             return@LaunchedEffect
         }
 
         val route =
             sharingNotificationRoute
                 ?: return@LaunchedEffect
+
+        if (handledSharingNotificationSignal ==
+            sharingNotificationRouteSignal
+        ) return@LaunchedEffect
+
+        handledSharingNotificationSignal =
+            sharingNotificationRouteSignal
 
         val activeAccountId =
             authRepository.currentUserId()
@@ -727,14 +746,13 @@ private fun GoListGoApp(
                 "GoListGoPush",
                 "Ignoring notification route for inactive account"
             )
-            targetedInvitationId = null
             return@LaunchedEffect
         }
 
         when (route.eventType) {
             SharingNotificationManager.EVENT_LIST_INVITATION -> {
                 val invitationId =
-                    route.invitationId
+                    normaliseInvitationId(route.invitationId)
                         ?: return@LaunchedEffect
 
                 targetedInvitationId = invitationId
@@ -937,6 +955,7 @@ private fun GoListGoApp(
     var showDeleteAccount by remember { mutableStateOf(false) }
     var deletingOnlineAccount by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+
     var showListSelector by remember { mutableStateOf(true) }
     var refreshingListId by remember { mutableStateOf<String?>(null) }
     var refreshingListSet by remember { mutableStateOf(false) }
@@ -965,6 +984,35 @@ private fun GoListGoApp(
     }
     var deleteListId by remember { mutableStateOf<String?>(null) }
     val sharingController = remember { SharingController() }
+
+    LaunchedEffect(
+        emailInvitationLinkSignal,
+        emailInvitationLink,
+        invitationController,
+        authState.initialized,
+        activeListRestored,
+        signingOut,
+        deletingOnlineAccount,
+        sharingController.listId,
+        sharingController.busy
+    ) {
+        if (emailInvitationLink == null ||
+            !authState.initialized ||
+            !activeListRestored ||
+            signingOut ||
+            deletingOnlineAccount ||
+            sharingController.busy ||
+            sharingController.listId != null
+        ) return@LaunchedEffect
+
+        if (authState.isSignedIn) {
+            invitationWorkspace = InvitationWorkspace.PENDING
+            invitationController.refreshInvitations()
+        } else {
+            showListSharing = true
+        }
+    }
+
     var sharedListInfo by remember(sharingController.listId, authState.userId) {
         mutableStateOf<SharedListInfo?>(null)
     }
@@ -2070,6 +2118,7 @@ private fun GoListGoApp(
 
         if (showListSharing) {
             AuthDialog(
+                invitationSignIn = emailInvitationLink != null,
                 continueAfterProfile =
                     sharingController.phase == SharingPhase.AUTHENTICATING,
                 emailVerification = emailVerification,
@@ -2098,7 +2147,11 @@ private fun GoListGoApp(
                         sharingController.phase == SharingPhase.AUTHENTICATING
                     }
                     val signedInAccountId = authRepository.currentUserId()
-                    if (pendingSharingId != null) showListSharing = false
+                    if (pendingSharingId != null ||
+                        emailInvitationLink != null
+                    ) {
+                        showListSharing = false
+                    }
                     coroutineScope.launch {
                         try {
                             refreshVisibleListSet(store.loadLastActiveListId())
@@ -2156,6 +2209,13 @@ private fun GoListGoApp(
                 },
                 onDismiss = {
                     showListSharing = false
+
+                    if (!authState.isSignedIn &&
+                        emailInvitationLink != null
+                    ) {
+                        onDismissEmailInvitationLink()
+                    }
+
                     if (sharingController.phase == SharingPhase.AUTHENTICATING) sharingController.close()
                 }
             )
@@ -3913,9 +3973,20 @@ private fun GoListGoApp(
                 InvitationWorkspace.PENDING -> {
                     PendingInvitationsScreen(
                         controller = invitationController,
-                        targetedInvitationId = targetedInvitationId,
+                        targetedInvitationId =
+                            if (emailInvitationLink != null)
+                                emailInvitationLink.id
+                            else
+                                targetedInvitationId,
+                        invitationLinkPresent =
+                            emailInvitationLink != null ||
+                                targetedInvitationId != null,
                         onDismissTarget = {
                             targetedInvitationId = null
+                            onDismissEmailInvitationLink()
+                        },
+                        onSwitchAccount = {
+                            showSignOutConfirmation = true
                         },
                         onRefresh = {
                             coroutineScope.launch {
@@ -3924,6 +3995,7 @@ private fun GoListGoApp(
                         },
                         onDone = {
                             targetedInvitationId = null
+                            onDismissEmailInvitationLink()
                             invitationWorkspace = null
                         },
                         onBlockedSenders = {
@@ -3932,12 +4004,22 @@ private fun GoListGoApp(
                         },
                         onAction = { invitation, action ->
                             val accountId = authState.userId
+                            val actionEmailLink = emailInvitationLink
+
+                            val actionTargetId =
+                                if (actionEmailLink != null)
+                                    actionEmailLink.id
+                                else
+                                    targetedInvitationId
 
                             coroutineScope.launch {
                                 val linkedInvitation =
                                     invitationController.invitations
                                         .firstOrNull {
-                                            it.id == targetedInvitationId
+                                            it.id.equals(
+                                                actionTargetId,
+                                                ignoreCase = true
+                                            )
                                         }
 
                                 val succeeded = invitationController.act(
@@ -3978,8 +4060,10 @@ private fun GoListGoApp(
 
                                 if (succeeded &&
                                     (
-                                        invitation.id ==
-                                            targetedInvitationId ||
+                                        invitation.id.equals(
+                                            actionTargetId,
+                                            ignoreCase = true
+                                        ) ||
                                         (
                                             action ==
                                                 InvitationAction.BLOCK &&
@@ -3988,7 +4072,15 @@ private fun GoListGoApp(
                                         )
                                     )
                                 ) {
-                                    targetedInvitationId = null
+                                    if (targetedInvitationId ==
+                                        actionTargetId
+                                    ) {
+                                        targetedInvitationId = null
+                                    }
+
+                                    if (actionEmailLink != null) {
+                                        onDismissEmailInvitationLink()
+                                    }
                                 }
                             }
                         }

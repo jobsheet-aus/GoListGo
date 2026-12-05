@@ -48,8 +48,13 @@
 
                 <data
                     android:scheme="https"
-                    android:host="jslist.jobsheet.com.au"
-                    android:path="/auth/invite" />
+                    android:host="app.golistgo.net"
+                    android:path="/invite" />
+
+                <data
+                    android:scheme="https"
+                    android:host="app.golistgo.net"
+                    android:pathPrefix="/invite/" />
             </intent-filter>
         </activity>
     </application>

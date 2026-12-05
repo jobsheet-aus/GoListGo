@@ -81,7 +81,9 @@ internal fun InvitationWorkspaceFrame(
 internal fun PendingInvitationsScreen(
     controller: InvitationController,
     targetedInvitationId: String?,
+    invitationLinkPresent: Boolean,
     onDismissTarget: () -> Unit,
+    onSwitchAccount: () -> Unit,
     onRefresh: () -> Unit,
     onDone: () -> Unit,
     onAction: (PendingInvitation, InvitationAction) -> Unit,
@@ -149,10 +151,15 @@ internal fun PendingInvitationsScreen(
         onRefresh = onRefresh,
         onDone = onDone
     ) {
-        if (targetedInvitationId != null &&
-            controller.invitationsLoaded &&
-            !controller.loadingInvitations &&
-            linkedInvitation == null
+        if (invitationLinkPresent &&
+            (
+                targetedInvitationId == null ||
+                    (
+                        controller.invitationsLoaded &&
+                            !controller.loadingInvitations &&
+                            linkedInvitation == null
+                    )
+            )
         ) {
             Feedback(
                 FeedbackMessage(
@@ -166,8 +173,22 @@ internal fun PendingInvitationsScreen(
                 style = MaterialTheme.typography.bodyMedium
             )
 
-            TextButton(onClick = onDismissTarget) {
-                Text("Dismiss")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(
+                    enabled = !controller.busy,
+                    onClick = onSwitchAccount
+                ) {
+                    Text("Switch account")
+                }
+
+                TextButton(
+                    enabled = !controller.busy,
+                    onClick = onDismissTarget
+                ) {
+                    Text("Dismiss")
+                }
             }
         }
 
@@ -204,7 +225,7 @@ internal fun PendingInvitationsScreen(
                 ) {
                     if (invitation.id == linkedInvitation?.id) {
                         Text(
-                            "Invitation from your notification",
+                            "Selected invitation",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )

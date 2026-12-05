@@ -49,6 +49,7 @@ internal fun AuthDialog(
     onDeleteOnlineAccount: () -> Unit,
     onSignedIn: () -> Unit,
     continueAfterProfile: Boolean = false,
+    invitationSignIn: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -393,7 +394,12 @@ internal fun AuthDialog(
                         )
                     }
                 } else {
-                    Text("Sign in to access your lists online and share them with others")
+                    Text(
+                        if (invitationSignIn)
+                            "Sign in using the email address that received your invitation"
+                        else
+                            "Sign in to access your lists online and share them with others"
+                    )
 
                     Spacer(modifier = Modifier.height(8.dp))
 
@@ -485,6 +491,8 @@ internal fun AuthDialog(
 
                                 coroutineScope.launch {
                                     try {
+                                        awaitingProfileCompletion = true
+
                                         repository.verifyEmailOtp(
                                             email = requireNotNull(emailVerification.pendingEmail),
                                             code = code
@@ -492,11 +500,11 @@ internal fun AuthDialog(
 
                                         emailVerification.clear()
                                         code = ""
-                                        awaitingProfileCompletion = true
                                         message = null
                                     } catch (error: kotlinx.coroutines.CancellationException) {
                                         throw error
                                     } catch (error: Exception) {
+                                        awaitingProfileCompletion = false
                                         message =
                                             "Could not verify code"
                                     } finally {
