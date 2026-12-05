@@ -23,5 +23,17 @@
         "5C:32:CF:71:15:9E:73:60:E7:55:E9:BD:A1:0D:1F:CD:4D:D8:03:E8:FD:58:89:37:9B:B7:94:03:EC:B1:2C:A5"
       ]
     }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "net.golistgo.app",
+      "sha256_cert_fingerprints": [
+        "D5:A3:A0:B6:E2:BF:9F:D4:B8:54:54:39:82:E9:9E:CA:2A:83:1D:94:E3:9D:D7:75:7A:15:42:E9:CB:08:C1:7D"
+      ]
+    }
   }
 ]
