@@ -984,6 +984,14 @@
   }
 }
 
+/* Standalone account entry remains clear of mobile keyboards. */
+@media (max-width: 767px), (pointer: coarse) {
+  .app-shell:not(.workspace-content .app-shell) {
+    align-items: start;
+    padding-top: calc(1.5 * var(--interface-unit));
+  }
+}
+
 /* Interface scale boundaries */
 @media (min-width: 768px) and (pointer: fine) {
   .app-shell {

@@ -51,6 +51,7 @@ export function AuthPanel({
               id="email"
               type="email"
               autoComplete="email"
+              enterKeyHint="go"
               value={email}
               disabled={busy}
               onChange={(event) => setEmail(event.target.value)}
@@ -85,6 +86,7 @@ export function AuthPanel({
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
+              enterKeyHint="go"
               maxLength={6}
               value={code}
               disabled={busy}

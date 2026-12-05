@@ -92,6 +92,7 @@ export function MyLists({
           {creatingList && (
             <form
               className="new-list-form"
+              autoComplete="off"
               onSubmit={(event) => {
                 event.preventDefault()
                 void createOnlineList()
@@ -101,6 +102,8 @@ export function MyLists({
                 type="text"
                 aria-label="List name"
                 placeholder="List name"
+                autoComplete="off"
+                enterKeyHint="done"
                 maxLength={100}
                 autoFocus
                 value={newListName}

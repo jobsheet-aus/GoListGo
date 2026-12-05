@@ -152,6 +152,8 @@ export function OpenList({
                   <input
                     type="text"
                     className="list-name-edit"
+                    autoComplete="off"
+                    enterKeyHint="done"
                     aria-label="List name"
                     autoFocus
                     maxLength={100}
@@ -256,6 +258,7 @@ export function OpenList({
 
         <form
           className="item-entry-form"
+          autoComplete="off"
           onSubmit={(event) => {
             event.preventDefault()
             pendingItemFocus.current = true
@@ -267,6 +270,7 @@ export function OpenList({
               type="text"
               inputMode="numeric"
               className="item-entry-quantity"
+              autoComplete="off"
               disabled={mutationBusy}
               aria-label="Quantity"
               value={newItemQuantity}
@@ -287,6 +291,7 @@ export function OpenList({
             aria-label="Item"
             placeholder="New item"
             autoComplete="off"
+            enterKeyHint="done"
             value={newItemDescription}
             onChange={(event) => {
               setNewItemDescription(event.target.value)
@@ -423,6 +428,7 @@ export function OpenList({
                         type="text"
                         inputMode="numeric"
                         className="item-edit-quantity"
+                        autoComplete="off"
                         disabled={mutationBusy}
                         aria-label="Quantity"
                         value={editQuantity}
@@ -447,6 +453,7 @@ export function OpenList({
                       disabled={mutationBusy}
                       aria-label="Item"
                       autoComplete="off"
+                      enterKeyHint="done"
                       value={editDescription}
                       autoFocus={editingFocus === 'description'}
                       onFocus={(event) => {
