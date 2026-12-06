@@ -307,13 +307,13 @@ private fun GoListGoApp(
 
     val itemPersistence = remember(
         dao,
-        listSyncRepository,
-        clientInstanceId
+        authRepository,
+        store
     ) {
         ItemPersistence(
             dao,
-            listSyncRepository,
-            clientInstanceId
+            authRepository,
+            store
         )
     }
 
@@ -1049,6 +1049,44 @@ private fun GoListGoApp(
             editingOpenListNameId = null
         } else {
             showListSelector = true
+        }
+    }
+
+    fun persistItemAction(
+        accountId: String?,
+        list: ListEntity,
+        action: suspend () -> Unit
+    ) {
+        coroutineScope.launch {
+            try {
+                action()
+            } catch (
+                exception: kotlinx.coroutines.CancellationException
+            ) {
+                throw exception
+            } catch (exception: Exception) {
+                Log.e(
+                    "GoListGoSync",
+                    "Item persistence failed list=${list.id}",
+                    exception
+                )
+
+                if (
+                    list.onlineState == "LOCAL" ||
+                    authRepository.currentUserId() == accountId
+                ) {
+                    rebuildVisibleLists(
+                        authRepository.currentUserId(),
+                        list.id
+                    )
+
+                    Toast.makeText(
+                        context,
+                        "Could not save item change",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
     }
 
@@ -2063,6 +2101,9 @@ private fun GoListGoApp(
                 currentItems?.any { it.completed } == true
 
             val uncheckAllItems = {
+                val operationAccountId =
+                    authRepository.currentUserId()
+
                 val affectedItems =
                     currentItems
                         ?.filter { it.completed }
@@ -2091,10 +2132,18 @@ private fun GoListGoApp(
                                 updatedItem
                             )
 
-                            coroutineScope.launch {
-                                itemPersistence.persistItemUpdate(
+                            persistItemAction(
+                                operationAccountId,
+                                currentList
+                            ) {
+                                itemPersistence.update(
                                     list = currentList,
-                                    item = updatedItem
+                                    itemId = updatedItem.id,
+                                    changes = ItemChanges(
+                                        completed = false
+                                    ),
+                                    updatedAt = operationTime,
+                                    accountId = operationAccountId
                                 )
                             }
                         }
@@ -2110,7 +2159,12 @@ private fun GoListGoApp(
 
                         if (
                             result ==
-                            SnackbarResult.ActionPerformed
+                            SnackbarResult.ActionPerformed &&
+                            (
+                                currentList.onlineState == "LOCAL" ||
+                                authRepository.currentUserId() ==
+                                    operationAccountId
+                            )
                         ) {
                             val undoTime =
                                 System.currentTimeMillis()
@@ -2142,10 +2196,18 @@ private fun GoListGoApp(
                                             restoredItem
                                         )
 
-                                        coroutineScope.launch {
-                                            itemPersistence.persistItemUpdate(
+                                        persistItemAction(
+                                            operationAccountId,
+                                            currentList
+                                        ) {
+                                            itemPersistence.update(
                                                 list = currentList,
-                                                item = restoredItem
+                                                itemId = restoredItem.id,
+                                                changes = ItemChanges(
+                                                    completed = true
+                                                ),
+                                                updatedAt = undoTime,
+                                                accountId = operationAccountId
                                             )
                                         }
                                     }
@@ -2846,29 +2908,28 @@ private fun GoListGoApp(
                             fontScale = fontScale,
                             onFontScaleChange = { fontScale = it },
                             onItemAdded = { item ->
-                                coroutineScope.launch {
-                                    dao.insertItem(item)
+                                val accountId =
+                                    authRepository.currentUserId()
 
-                                    if (list.onlineState != "LOCAL") {
-                                        try {
-                                            listSyncRepository.upsertItem(
-                                                item = item,
-                                                originClientId = clientInstanceId
-                                            )
-                                        } catch (exception: Exception) {
-                                            Log.e(
-                                                "GoListGoSync",
-                                                "Item push failed after add id=${item.id} list=${list.id}: ${exception::class.simpleName}"
-                                            )
-                                        }
-                                    }
+                                persistItemAction(accountId, list) {
+                                    itemPersistence.add(
+                                        list,
+                                        item,
+                                        accountId
+                                    )
                                 }
                             },
-                            onItemUpdated = { item ->
-                                coroutineScope.launch {
-                                    itemPersistence.persistItemUpdate(
+                            onItemUpdated = { item, changes ->
+                                val accountId =
+                                    authRepository.currentUserId()
+
+                                persistItemAction(accountId, list) {
+                                    itemPersistence.update(
                                         list = list,
-                                        item = item
+                                        itemId = item.id,
+                                        changes = changes,
+                                        updatedAt = item.updatedAt,
+                                        accountId = accountId
                                     )
                                 }
                             },
@@ -2969,33 +3030,19 @@ private fun GoListGoApp(
                                 }
                             },
                             onItemDeleted = { item ->
-                                coroutineScope.launch {
-                                    if (list.onlineState == "LOCAL") {
-                                        dao.deleteItem(item.id)
-                                    } else {
-                                        val now = System.currentTimeMillis()
-                                        val deletedItem =
-                                            item.copy(
-                                                updatedAt = now,
-                                                deletedAt = now,
-                                                updatedByUserId =
-                                                    authRepository.currentUserId()
-                                            )
+                                val accountId =
+                                    authRepository.currentUserId()
 
-                                        dao.updateItem(deletedItem)
+                                val updatedAt =
+                                    System.currentTimeMillis()
 
-                                        try {
-                                            listSyncRepository.deleteOnlineItem(
-                                                itemId = item.id,
-                                                originClientId = clientInstanceId
-                                            )
-                                        } catch (exception: Exception) {
-                                            Log.e(
-                                                "GoListGoSync",
-                                                "Item tombstone push failed id=${item.id} list=${list.id}: ${exception::class.simpleName}"
-                                            )
-                                        }
-                                    }
+                                persistItemAction(accountId, list) {
+                                    itemPersistence.delete(
+                                        list,
+                                        item.id,
+                                        updatedAt,
+                                        accountId
+                                    )
                                 }
                             }
                         )

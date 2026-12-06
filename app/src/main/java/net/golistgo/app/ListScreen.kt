@@ -90,7 +90,10 @@ internal fun ListScreen(
     fontScale: Float,
     onFontScaleChange: (Float) -> Unit,
     onItemAdded: (ItemEntity) -> Unit,
-    onItemUpdated: (ItemEntity) -> Unit,
+    onItemUpdated: (
+        ItemEntity,
+        ItemChanges
+    ) -> Unit,
     onReorderCommitted: (
         changedItems: List<ItemEntity>,
         movedItemId: String,
@@ -587,20 +590,35 @@ internal fun ListScreen(
                                     }
 
                                 if (index >= 0) {
-                                    val updatedItem = item.copy(
-                                        description = newDescription,
-                                        quantity = newQuantity,
-                                        updatedAt = System.currentTimeMillis(),
-                                        updatedByUserId =
-                                            if (onlineState != "LOCAL") {
-                                                currentUserId
-                                            } else {
-                                                null
-                                            }
+                                    val changes = ItemChanges(
+                                        description =
+                                            newDescription.takeIf {
+                                                it != item.description
+                                            },
+                                        quantityChanged =
+                                            newQuantity != item.quantity,
+                                        quantity = newQuantity
                                     )
 
-                                    items[index] = updatedItem
-                                    onItemUpdated(updatedItem)
+                                    if (!changes.isEmpty()) {
+                                        val updatedItem =
+                                            changes.applyTo(
+                                                items[index],
+                                                System.currentTimeMillis(),
+                                                if (onlineState != "LOCAL") {
+                                                    currentUserId
+                                                } else {
+                                                    null
+                                                }
+                                            )
+
+                                        items[index] = updatedItem
+
+                                        onItemUpdated(
+                                            updatedItem,
+                                            changes
+                                        )
+                                    }
                                 }
                             },
                             onToggle = {
@@ -613,15 +631,18 @@ internal fun ListScreen(
                                     val oldCompleted =
                                         visualCompletedOverrides[item.id]
                                             ?: item.completed
-                                    val updatedItem = item.copy(
-                                        completed = !item.completed,
-                                        updatedAt = System.currentTimeMillis(),
-                                        updatedByUserId =
-                                            if (onlineState != "LOCAL") {
-                                                currentUserId
-                                            } else {
-                                                null
-                                            }
+                                    val changes = ItemChanges(
+                                        completed = !items[index].completed
+                                    )
+
+                                    val updatedItem = changes.applyTo(
+                                        items[index],
+                                        System.currentTimeMillis(),
+                                        if (onlineState != "LOCAL") {
+                                            currentUserId
+                                        } else {
+                                            null
+                                        }
                                     )
 
                                     visualCompletedOverrides[item.id] =
@@ -634,7 +655,10 @@ internal fun ListScreen(
                                         generation
 
                                     items[index] = updatedItem
-                                    onItemUpdated(updatedItem)
+                                    onItemUpdated(
+                                        updatedItem,
+                                        changes
+                                    )
 
                                     itemAnimationScope.launch {
                                         delay(250)

@@ -2,7 +2,6 @@ package net.golistgo.app
 
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -15,31 +14,6 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-
-@Serializable
-private data class OnlineItemInsert(
-    val id: String,
-
-    @SerialName("list_id")
-    val listId: String,
-
-    val description: String,
-    val quantity: Int?,
-    val completed: Boolean,
-    val position: Int,
-
-    @SerialName("created_at")
-    val createdAt: String,
-
-    @SerialName("updated_at")
-    val updatedAt: String,
-
-    @SerialName("deleted_at")
-    val deletedAt: String? = null,
-
-    @SerialName("origin_client_id")
-    val originClientId: String? = null
-)
 
 @Serializable
 private data class OnlineListDiscovery(
@@ -218,31 +192,6 @@ class ListSyncRepository(
         return snapshot
     }
 
-    suspend fun upsertItem(
-        item: ItemEntity,
-        originClientId: String
-    ) {
-        requireSignedIn()
-
-        client
-            .from("items")
-            .upsert(
-                OnlineItemInsert(
-                    id = item.id,
-                    listId = item.listId,
-                    description = item.description,
-                    quantity = item.quantity,
-                    completed = item.completed,
-                    position = item.position,
-                    createdAt =
-                        Instant.ofEpochMilli(item.createdAt).toString(),
-                    updatedAt =
-                        Instant.ofEpochMilli(item.updatedAt).toString(),
-                    originClientId = originClientId
-                )
-            )
-    }
-
     suspend fun getListOrderState(
         listId: String
     ): ListOrderState {
@@ -298,21 +247,6 @@ class ListSyncRepository(
                 }
             )
             .decodeAs<ApplyOnlineReorderResult>()
-    }
-
-    suspend fun deleteOnlineItem(
-        itemId: String,
-        originClientId: String
-    ) {
-        requireSignedIn()
-
-        client.postgrest.rpc(
-            function = "delete_online_item",
-            parameters = buildJsonObject {
-                put("target_item_id", itemId)
-                put("target_origin_client_id", originClientId)
-            }
-        )
     }
 
     suspend fun renameOnlineList(

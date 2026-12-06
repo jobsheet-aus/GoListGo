@@ -199,6 +199,56 @@ interface GoListGoDao {
     @Query("SELECT * FROM items WHERE id = :itemId AND listId = :listId LIMIT 1")
     suspend fun loadItem(listId: String, itemId: String): ItemEntity?
 
+    @Transaction
+    suspend fun saveLocalItemAddition(item: ItemEntity) {
+        check(loadList(item.listId)?.onlineState == "LOCAL") {
+            "List is no longer local"
+        }
+
+        require(item.deletedAt == null)
+        insertItem(item)
+    }
+
+    @Transaction
+    suspend fun saveLocalItemChanges(
+        listId: String,
+        itemId: String,
+        changes: ItemChanges,
+        updatedAt: Long
+    ): ItemEntity? {
+        check(loadList(listId)?.onlineState == "LOCAL") {
+            "List is no longer local"
+        }
+
+        val current = loadItem(listId, itemId) ?: return null
+
+        if (current.deletedAt != null) return null
+        if (changes.isEmpty()) return current
+
+        val updated = changes.applyTo(
+            current,
+            updatedAt,
+            null
+        )
+
+        updateItem(updated)
+        return updated
+    }
+
+    @Transaction
+    suspend fun saveLocalItemDeletion(
+        listId: String,
+        itemId: String
+    ) {
+        check(loadList(listId)?.onlineState == "LOCAL") {
+            "List is no longer local"
+        }
+
+        val current = loadItem(listId, itemId) ?: return
+
+        deleteItem(current.id)
+    }
+
     @Insert
     suspend fun insertPendingItemOperation(operation: PendingItemOperationEntity)
 
