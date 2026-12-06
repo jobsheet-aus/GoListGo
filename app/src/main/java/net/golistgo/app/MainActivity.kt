@@ -472,6 +472,22 @@ private fun GoListGoApp(
         }
     }
 
+    val accountCoordinator = remember(
+        dao,
+        authRepository,
+        pushDeviceRepository,
+        store,
+        clientInstanceId
+    ) {
+        AccountCoordinator(
+            dao,
+            authRepository,
+            pushDeviceRepository,
+            store,
+            clientInstanceId
+        )
+    }
+
     LaunchedEffect(database) {
         LegacyDataImporter(
             store = store,
@@ -480,41 +496,41 @@ private fun GoListGoApp(
 
         authRepository.awaitSessionInitialization()
 
+        accountCoordinator.recoverDeletedAccounts()
+
         listWorkspace.restore(
             authRepository.currentUserId()
         ) { index ->
             pagerState.requestScrollToPage(index)
         }
+    }
 
-        val accountId = authRepository.currentUserId()
-
-        store.saveActivePushUserId(accountId)
-
-        if (accountId == null) {
+    LaunchedEffect(
+        accountCoordinator,
+        activeListRestored,
+        authState.initialized,
+        authState.userId
+    ) {
+        if (!activeListRestored || !authState.initialized) {
             return@LaunchedEffect
         }
 
-        offerNotificationPermission()
-
-        launch {
-            try {
-                pushDeviceRepository.requestFirebaseRegistration()
-
-                pushDeviceRepository.registerStoredDevice(
-                    store = store,
-                    clientInstanceId = clientInstanceId
-                )
-            } catch (exception: Exception) {
-                Log.w(
-                    "GoListGoPush",
-                    "Push-device registration failed at startup",
-                    exception
-                )
+        accountCoordinator.initialiseAccount(
+            accountId = authState.userId,
+            restoreSignedOutWorkspace = {
+                listWorkspace.restoreSignedOutWorkspace {
+                    pagerState.requestScrollToPage(it)
+                }
+            },
+            prepareAccountTransition = {
+                listWorkspace.prepareAccountTransition(it)
+            },
+            rebuildVisibleLists = { rebuildVisibleLists(it) },
+            reconcileAccountAccess = { reconcileAccountAccess(it) },
+            offerNotificationPermission = {
+                offerNotificationPermission()
             }
-        }
-
-        launch { reconcileAccountAccess(accountId) }
-
+        )
     }
 
     LaunchedEffect(
@@ -1268,39 +1284,17 @@ private fun GoListGoApp(
 
                             coroutineScope.launch {
                                 try {
-                                    try {
-                                        pushDeviceRepository.unregister(
-                                            clientInstanceId
-                                        )
-                                    } catch (exception: Exception) {
-                                        /*
-                                         * Do not trap the user in a signed-in
-                                         * state because a network unregister
-                                         * failed. A later registration of the
-                                         * same FCM token displaces stale
-                                         * ownership server-side.
-                                         */
-                                        Log.w(
-                                            "GoListGoPush",
-                                            "Push-device unregister failed",
-                                            exception
-                                        )
-                                    }
+                                    val accountId =
+                                        authRepository.currentUserId()
+                                            ?: error("No signed-in account")
 
-                                    authRepository.signOut()
+                                    accountCoordinator.signOut(accountId)
 
-                                    store.saveActivePushUserId(null)
-
-                                    invitationController.invalidate()
-                                    invitationNavigation.updateAccount(null)
-                                    sharingController.updateAccount(null)
-                                    profileController.updateAccount(null)
-
-                                    listWorkspace.restoreSignedOutWorkspace {
-                                        pagerState.requestScrollToPage(it)
-                                    }
+                                    listWorkspace.prepareAccountTransition(null)
 
                                     showSignOutConfirmation = false
+                                } catch (exception: CancellationException) {
+                                    throw exception
                                 } catch (exception: Exception) {
                                     Log.e(
                                         "GoListGoAuth",
@@ -1370,16 +1364,16 @@ private fun GoListGoApp(
                     showListSharing = false
                     showDeleteAccount = true
                 },
-                onProfileReady = profileReady@{ newlyAuthenticated ->
-                    val signedInAccountId =
+                onProfileReady = profileReady@{
+                    val accountId =
                         authRepository.currentUserId()
                             ?: return@profileReady
 
-                    if (!profileController.isReady(signedInAccountId)) {
+                    if (!profileController.isReady(accountId)) {
                         return@profileReady
                     }
 
-                    sharingController.updateAccount(signedInAccountId)
+                    sharingController.updateAccount(accountId)
 
                     val pendingSharingWorkspace =
                         sharingController.workspaceIdentity.takeIf {
@@ -1390,91 +1384,22 @@ private fun GoListGoApp(
                     if (pendingSharingWorkspace != null ||
                         emailInvitationLink != null ||
                         invitationWorkspace != null ||
-                        sharingController.phase == SharingPhase.MANAGING
+                        sharingController.phase ==
+                            SharingPhase.MANAGING
                     ) {
                         showListSharing = false
                     }
-                    fun resumeSharingConversion() {
-                        if (sharingController.isWorkspace(
-                                pendingSharingWorkspace,
-                                signedInAccountId
-                            ) &&
-                            sharingController.phase ==
-                                SharingPhase.AUTHENTICATING &&
-                            authRepository.currentUserId() ==
-                                signedInAccountId &&
-                            profileController.isReady(signedInAccountId)
-                        ) {
-                            startOnlineConversion(signedInAccountId)
-                        }
-                    }
 
-                    if (!newlyAuthenticated) {
-                        resumeSharingConversion()
-                        return@profileReady
-                    }
-
-                    coroutineScope.launch {
-                        try {
-                            if (authRepository.currentUserId() !=
-                                signedInAccountId
-                            ) return@launch
-
-                            refreshVisibleListSet(store.loadLastActiveListId())
-
-                            if (authRepository.currentUserId() !=
-                                signedInAccountId
-                            ) return@launch
-
-                            store.saveActivePushUserId(
-                                signedInAccountId
-                            )
-
-                            try {
-                                pushDeviceRepository.requestFirebaseRegistration()
-
-                                pushDeviceRepository.registerStoredDevice(
-                                    store = store,
-                                    clientInstanceId = clientInstanceId
-                                )
-                            } catch (exception: CancellationException) {
-                                throw exception
-                            } catch (exception: Exception) {
-                                Log.w(
-                                    "GoListGoPush",
-                                    "Push-device registration failed after sign-in",
-                                    exception
-                                )
-                            }
-
-                            if (authRepository.currentUserId() !=
-                                signedInAccountId
-                            ) return@launch
-
-                            offerNotificationPermission()
-
-                            rebuildVisibleLists(signedInAccountId)
-                        } catch (exception: CancellationException) {
-                            throw exception
-                        } catch (exception: Exception) {
-                            Log.e(
-                                "GoListGoSync",
-                                "Online list discovery failed after sign-in",
-                                exception
-                            )
-
-                            if (authRepository.currentUserId() ==
-                                signedInAccountId
-                            ) {
-                                Toast.makeText(
-                                    context,
-                                    "Could not load online lists",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        }
-
-                        resumeSharingConversion()
+                    if (sharingController.isWorkspace(
+                            pendingSharingWorkspace,
+                            accountId
+                        ) &&
+                        sharingController.phase ==
+                            SharingPhase.AUTHENTICATING &&
+                        authRepository.currentUserId() == accountId &&
+                        profileController.isReady(accountId)
+                    ) {
+                        startOnlineConversion(accountId)
                     }
                 },
                 onDismiss = {
@@ -1597,59 +1522,83 @@ private fun GoListGoApp(
                                         authRepository.currentUserId()
                                             ?: error("No signed-in account")
 
-                                    val ownedListIds =
-                                        lists
-                                            .filter {
-                                                it.onlineState == "ONLINE_OWNER"
-                                            }
-                                            .map { it.id }
-
-                                    authRepository.deleteOnlineAccount()
-
-                                    dao.deleteListAccountsForAccount(accountId)
-
-                                    ownedListIds.forEach { listId ->
-                                        dao.deleteList(listId)
-                                    }
-
-                                    try {
-                                        authRepository.signOut()
-                                    } catch (exception: Exception) {
-                                        Log.w(
-                                            "GoListGoAuth",
-                                            "Sign out after account deletion failed",
-                                            exception
+                                    val outcome =
+                                        accountCoordinator.deleteAccount(
+                                            accountId
                                         )
+
+                                    when (outcome.result) {
+                                        AccountDeletionResult.DELETED -> {
+                                            val currentAccountId =
+                                                authRepository.currentUserId()
+
+                                            if (currentAccountId == null) {
+                                                listWorkspace.prepareAccountTransition(null)
+                                            } else if (currentAccountId == accountId) {
+                                                invitationController.invalidate()
+                                                invitationNavigation.closeWorkspace()
+                                                sharingController.invalidate()
+                                                profileController.invalidate()
+
+                                                listWorkspace.withdrawOnlineVisibility()
+                                            }
+
+                                            showDeleteAccount = false
+
+                                            val message = when {
+                                                !outcome.sessionCleanupComplete ->
+                                                    "Account deleted. Please sign out to complete session cleanup"
+
+                                                !outcome.localCleanupComplete &&
+                                                    !outcome.recoveryPersisted ->
+                                                    "Account deleted, but local cleanup and recovery storage failed"
+
+                                                !outcome.localCleanupComplete ->
+                                                    "Account deleted. Local cleanup will be retried"
+
+                                                else ->
+                                                    "Online account deleted"
+                                            }
+
+                                            Toast.makeText(
+                                                context,
+                                                message,
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+
+                                        AccountDeletionResult.ACCOUNT_REMOVAL_INCOMPLETE -> {
+                                            if (authRepository.currentUserId() == accountId) {
+                                                reconcileAccountAccess(accountId)
+                                            }
+
+                                            Toast.makeText(
+                                                context,
+                                                "Online data was deleted, but account removal could not be confirmed. You can retry",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+
+                                        AccountDeletionResult.UNCONFIRMED -> {
+                                            Toast.makeText(
+                                                context,
+                                                "Could not confirm account deletion. Some online data may have been removed",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
                                     }
-
-                                    store.saveActivePushUserId(null)
-
-                                    invitationController.invalidate()
-                                    invitationNavigation.updateAccount(null)
-                                    sharingController.updateAccount(null)
-                                    profileController.updateAccount(null)
-
-                                    listWorkspace.restoreSignedOutWorkspace {
-                                        pagerState.requestScrollToPage(it)
-                                    }
-
-                                    showDeleteAccount = false
-
-                                    Toast.makeText(
-                                        context,
-                                        "Online account deleted",
-                                        Toast.LENGTH_LONG
-                                    ).show()
+                                } catch (exception: CancellationException) {
+                                    throw exception
                                 } catch (exception: Exception) {
                                     Log.e(
                                         "GoListGoAuth",
-                                        "Online account deletion failed",
-                                        exception
+                                        "Account deletion workflow interrupted: " +
+                                            exception::class.simpleName
                                     )
 
                                     Toast.makeText(
                                         context,
-                                        "Could not delete online account",
+                                        "Could not complete account deletion workflow",
                                         Toast.LENGTH_LONG
                                     ).show()
                                 } finally {

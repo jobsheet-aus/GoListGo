@@ -54,6 +54,23 @@ internal class ListWorkspace(
 
     private val visibleListMutex = Mutex()
 
+    private var publishedAccountId: String? = null
+
+    private fun permitsOnlineAccess(accountId: String?): Boolean =
+        accountId == null ||
+            accountId !in store.loadPendingDeletedAccounts()
+
+    fun prepareAccountTransition(accountId: String?) {
+        if (authRepository.currentUserId() != accountId) {
+            return
+        }
+
+        if (publishedAccountId != accountId) {
+            withdrawOnlineVisibility()
+            publishedAccountId = accountId
+        }
+    }
+
     private data class LoadedLists(
         val lists: List<ListEntity>,
         val items: Map<String, List<ItemEntity>>
@@ -112,8 +129,13 @@ internal class ListWorkspace(
             var restoringAccountId = accountId
 
             while (true) {
+                val visibleAccountId =
+                    restoringAccountId.takeIf {
+                        permitsOnlineAccess(it)
+                    }
+
                 val loaded =
-                    loadVisibleLists(restoringAccountId)
+                    loadVisibleLists(visibleAccountId)
 
                 val currentAccountId =
                     authRepository.currentUserId()
@@ -123,12 +145,20 @@ internal class ListWorkspace(
                     continue
                 }
 
+                if (
+                    visibleAccountId != null &&
+                    !permitsOnlineAccess(visibleAccountId)
+                ) {
+                    continue
+                }
+
                 publishAndSelect(
                     loaded,
                     store.loadLastActiveListId(),
                     onSelectPage
                 )
 
+                publishedAccountId = visibleAccountId
                 activeListRestored = true
                 break
             }
@@ -146,9 +176,19 @@ internal class ListWorkspace(
                 return@withLock
             }
 
+            if (!permitsOnlineAccess(accountId)) {
+                withdrawOnlineVisibility()
+                return@withLock
+            }
+
             val loaded = loadVisibleLists(accountId)
 
             if (authRepository.currentUserId() != accountId) {
+                return@withLock
+            }
+
+            if (!permitsOnlineAccess(accountId)) {
+                withdrawOnlineVisibility()
                 return@withLock
             }
 
@@ -161,6 +201,8 @@ internal class ListWorkspace(
                 selection,
                 onSelectPage
             )
+
+            publishedAccountId = accountId
         }
     }
 
@@ -173,6 +215,11 @@ internal class ListWorkspace(
         if (accountId == null ||
             authRepository.currentUserId() != accountId
         ) {
+            return
+        }
+
+        if (!permitsOnlineAccess(accountId)) {
+            withdrawOnlineVisibility()
             return
         }
 
@@ -243,6 +290,11 @@ internal class ListWorkspace(
             return
         }
 
+        if (!permitsOnlineAccess(accountId)) {
+            withdrawOnlineVisibility()
+            return
+        }
+
         val index = lists.indexOfFirst {
             it.id == refreshedList.id
         }
@@ -271,6 +323,9 @@ internal class ListWorkspace(
         verifiedItems: List<ItemEntity>
     ) {
         check(authRepository.currentUserId() == accountId)
+        check(permitsOnlineAccess(accountId)) {
+            "Account deletion cleanup is pending"
+        }
 
         val index = lists.indexOfFirst {
             it.id == list.id
@@ -337,24 +392,7 @@ internal class ListWorkspace(
             return
         }
 
-        // Remove account-specific data before performing
-        // additional suspending database operations.
-        Snapshot.withMutableSnapshot {
-            val localLists = lists.filter {
-                it.onlineState == "LOCAL"
-            }
-
-            val localIds = localLists.map {
-                it.id
-            }.toSet()
-
-            mutableLists.clear()
-            mutableLists.addAll(localLists)
-
-            itemsByList.keys
-                .filterNot { it in localIds }
-                .forEach { mutableItemsByList.remove(it) }
-        }
+        withdrawOnlineVisibility()
 
         visibleListMutex.withLock {
             if (authRepository.currentUserId() != null) {
@@ -372,6 +410,30 @@ internal class ListWorkspace(
                 store.loadLastActiveListId(),
                 onSelectPage
             )
+
+            publishedAccountId = null
+        }
+    }
+
+
+    fun withdrawOnlineVisibility() {
+        // Remove account-specific data before performing
+        // additional suspending database operations.
+        Snapshot.withMutableSnapshot {
+            val localLists = lists.filter {
+                it.onlineState == "LOCAL"
+            }
+
+            val localIds = localLists.map {
+                it.id
+            }.toSet()
+
+            mutableLists.clear()
+            mutableLists.addAll(localLists)
+
+            itemsByList.keys
+                .filterNot { it in localIds }
+                .forEach { mutableItemsByList.remove(it) }
         }
     }
 }

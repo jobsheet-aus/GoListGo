@@ -47,7 +47,7 @@ internal fun AuthDialog(
     profileController: ProfileController,
     onOpenNotificationSettings: () -> Unit,
     onDeleteOnlineAccount: () -> Unit,
-    onProfileReady: (newlyAuthenticated: Boolean) -> Unit,
+    onProfileReady: () -> Unit,
     continueAfterProfile: Boolean = false,
     invitationSignIn: Boolean = false,
     onDismiss: () -> Unit
@@ -134,13 +134,12 @@ internal fun AuthDialog(
             (awaitingProfileCompletion || continueAfterProfile) &&
             completedAccount != accountId
         ) {
-            val newlyAuthenticated =
-                awaitingProfileCompletion
+
 
             completedAccount = accountId
             awaitingProfileCompletion = false
 
-            onProfileReady(newlyAuthenticated)
+            onProfileReady()
         }
     }
 

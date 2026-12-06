@@ -151,6 +151,32 @@ class GoListGoStore(context: Context) {
         }.apply()
     }
 
+    fun loadPendingDeletedAccounts(): Set<String> =
+        preferences.getStringSet(
+            KEY_PENDING_DELETED_ACCOUNTS,
+            emptySet()
+        ).orEmpty().toSet()
+
+    fun markPendingDeletedAccount(accountId: String): Boolean =
+        synchronized(deletionRecoveryLock) {
+            preferences.edit()
+                .putStringSet(
+                    KEY_PENDING_DELETED_ACCOUNTS,
+                    loadPendingDeletedAccounts() + accountId
+                )
+                .commit()
+        }
+
+    fun clearPendingDeletedAccount(accountId: String): Boolean =
+        synchronized(deletionRecoveryLock) {
+            preferences.edit()
+                .putStringSet(
+                    KEY_PENDING_DELETED_ACCOUNTS,
+                    loadPendingDeletedAccounts() - accountId
+                )
+                .commit()
+        }
+
     private fun itemsKey(kind: ListKind): String =
         when (kind) {
             ListKind.TODO -> KEY_TODO_ITEMS
@@ -160,6 +186,11 @@ class GoListGoStore(context: Context) {
         }
 
     companion object {
+        private val deletionRecoveryLock = Any()
+
+        private const val KEY_PENDING_DELETED_ACCOUNTS =
+            "pending_deleted_accounts"
+
         const val MIN_FONT_SCALE = 0.75f
         const val MAX_FONT_SCALE = 2.0f
 
