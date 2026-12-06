@@ -1,3 +1,5 @@
+import { authorised } from "../_shared/secretAuth.ts";
+export { authorised } from "../_shared/secretAuth.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { EMAIL_IDENTITY } from "../_shared/emailIdentity.ts";
 
@@ -12,35 +14,6 @@ export type SupportEmailJob = {
 const APP_URL = "https://app.golistgo.net/";
 
 
-export async function authorised(
-    supplied: string | null,
-    expected: string,
-): Promise<boolean> {
-    if (!supplied || !expected) return false;
-
-    const encoder = new TextEncoder();
-
-    const key = await crypto.subtle.importKey(
-        "raw",
-        encoder.encode(expected),
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["sign", "verify"],
-    );
-
-    const signature = await crypto.subtle.sign(
-        "HMAC",
-        key,
-        encoder.encode(expected),
-    );
-
-    return await crypto.subtle.verify(
-        "HMAC",
-        key,
-        signature,
-        encoder.encode(supplied),
-    );
-}
 
 export function buildEmail(job: SupportEmailJob) {
     const subject = job.from_support
