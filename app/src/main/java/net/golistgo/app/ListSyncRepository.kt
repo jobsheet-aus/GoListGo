@@ -178,7 +178,6 @@ class ListSyncRepository(
     private val client: SupabaseClient = GoListGoSupabase.client
 ) {
     private val discoveryMutex = Mutex()
-    private val snapshotMutex = Mutex()
 
     suspend fun makeListOnline(
         list: ListEntity,
@@ -374,7 +373,7 @@ class ListSyncRepository(
         accountId: String = checkNotNull(client.auth.currentSessionOrNull()?.user?.id),
         onMembershipsReconciled: suspend () -> Unit = {}
     ): List<ListEntity> = discoveryMutex.withLock {
-        val discovered = snapshotMutex.withLock {
+        val discovered = OnlineSyncBoundary.mutex.withLock {
             check(client.auth.currentSessionOrNull()?.user?.id == accountId)
             val previouslyAssociatedIds = dao.loadAssociatedListIds(accountId).toSet()
             val discovered = client.postgrest.rpc(function = "get_my_online_lists")
@@ -433,7 +432,7 @@ class ListSyncRepository(
         listId: String,
         dao: GoListGoDao,
         accountId: String = checkNotNull(client.auth.currentSessionOrNull()?.user?.id)
-    ): ListSyncSnapshot = snapshotMutex.withLock {
+    ): ListSyncSnapshot = OnlineSyncBoundary.mutex.withLock {
         check(client.auth.currentSessionOrNull()?.user?.id == accountId)
         val snapshot = loadSnapshot(listId)
         check(client.auth.currentSessionOrNull()?.user?.id == accountId)
@@ -449,6 +448,14 @@ class ListSyncRepository(
             checkNotNull(snapshot.list) {
                 "Active snapshot is missing list"
             }
+
+        check(remoteList.id == listId) {
+            "Unexpected snapshot list identity"
+        }
+
+        check(snapshot.membership?.userId == accountId) {
+            "Unexpected snapshot account identity"
+        }
 
         val localList = dao.loadList(listId)
         val remoteUpdatedAt =
@@ -490,18 +497,11 @@ class ListSyncRepository(
             }
 
         check(client.auth.currentSessionOrNull()?.user?.id == accountId)
-        val hasUnresolvedReorder =
-            dao.loadListReorders(
-                    listId = listId,
-                    accountId = accountId
-                ).isNotEmpty()
-
-        if (!hasUnresolvedReorder) {
-            dao.mergeRemoteItems(
-                listId = listId,
-                remoteItems = remoteItems
-            )
-        }
+        dao.mergeRemoteItems(
+            listId = listId,
+            accountId = accountId,
+            remoteItems = remoteItems
+        )
 
         snapshot
     }

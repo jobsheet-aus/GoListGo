@@ -400,29 +400,71 @@ interface GoListGoDao {
     @Query("DELETE FROM items WHERE id = :itemId")
     suspend fun deleteItem(itemId: String)
 
+    /**
+     * Commit authoritative shared state with pending local
+     * intent replayed in the same Room transaction.
+     */
     @Transaction
     suspend fun mergeRemoteItems(
         listId: String,
+        accountId: String,
         remoteItems: List<ItemEntity>
     ) {
-        val localItems =
-            loadAllItems(listId).associateBy { it.id }
+        check(
+            loadListAccountState(listId, accountId) != null
+        ) {
+            "List access withdrawn"
+        }
 
-        remoteItems.forEach { remoteItem ->
-            val localItem = localItems[remoteItem.id]
+        val localItems = loadAllItems(listId)
+        val localById = localItems.associateBy { it.id }
 
-            if (localItem == null) {
-                insertItem(remoteItem)
-            } else if (remoteItem.deletedAt != null) {
-                if (localItem.deletedAt == null) {
-                    updateItem(remoteItem)
-                }
-            } else if (
-                localItem.deletedAt == null &&
-                remoteItem.updatedAt > localItem.updatedAt
-            ) {
-                updateItem(remoteItem)
+        val pendingOperations =
+            loadListItemOperations(accountId, listId)
+
+        val reconciled = reconcileOnlineItems(
+            listId = listId,
+            accountId = accountId,
+            remoteItems = remoteItems,
+            pendingOperations = pendingOperations
+        )
+
+        val effective =
+            if (loadListReorders(listId, accountId).isNotEmpty()) {
+                preservePendingReorderPositions(
+                    reconciled,
+                    localItems
+                )
+            } else {
+                reconciled
             }
+
+        val effectiveIds =
+            effective.map { it.id }.toSet()
+
+        // A complete server snapshot is authoritative.
+        // Pending additions are already included above.
+        for (local in localItems) {
+            if (local.id !in effectiveIds) {
+                deleteItem(local.id)
+            }
+        }
+
+        val additions = effective.filter {
+            it.id !in localById
+        }
+
+        val modifications = effective.filter {
+            val previous = localById[it.id]
+            previous != null && previous != it
+        }
+
+        if (additions.isNotEmpty()) {
+            insertItems(additions)
+        }
+
+        if (modifications.isNotEmpty()) {
+            updateItems(modifications)
         }
     }
 

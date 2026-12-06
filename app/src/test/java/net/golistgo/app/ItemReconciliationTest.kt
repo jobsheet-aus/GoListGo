@@ -367,4 +367,76 @@ class ItemReconciliationTest {
             )
         )
     }
+
+
+    @Test
+    fun pendingReorderPreservesPositionButAcceptsRemoteContents() {
+        val local = remote.copy(position = 80)
+
+        val authoritative = remote.copy(
+            description = "Updated online",
+            quantity = 9,
+            position = 20
+        )
+
+        val result = preservePendingReorderPositions(
+            listOf(authoritative),
+            listOf(local)
+        ).single()
+
+        assertEquals(
+            authoritative.copy(position = 80),
+            result
+        )
+    }
+
+    @Test
+    fun pendingReorderDoesNotOverrideRemoteDeletion() {
+        val deleted = remote.copy(
+            deletedAt = 500,
+            position = 20
+        )
+
+        assertEquals(
+            listOf(deleted),
+            preservePendingReorderPositions(
+                listOf(deleted),
+                listOf(remote.copy(position = 80))
+            )
+        )
+    }
+
+    @Test
+    fun remoteCompletionChangeRetainsAuthoritativePosition() {
+        val authoritative = remote.copy(
+            completed = true,
+            position = 20
+        )
+
+        assertEquals(
+            listOf(authoritative),
+            preservePendingReorderPositions(
+                listOf(authoritative),
+                listOf(remote.copy(position = 80))
+            )
+        )
+    }
+
+    @Test
+    fun pendingReorderDoesNotHideNewRemoteItems() {
+        val added = remote.copy(
+            id = "new",
+            position = 30
+        )
+
+        val result = preservePendingReorderPositions(
+            listOf(remote, added),
+            listOf(remote.copy(position = 80))
+        )
+
+        assertEquals(2, result.size)
+        assertEquals(80, result.first().position)
+        assertEquals(added, result.last())
+    }
+
 }

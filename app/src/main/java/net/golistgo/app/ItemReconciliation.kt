@@ -104,3 +104,29 @@ internal fun reconcileOnlineItems(
             .thenBy { it.id }
     )
 }
+
+/**
+ * Preserve unresolved local ordering without replacing
+ * authoritative item contents or completion states.
+ */
+internal fun preservePendingReorderPositions(
+    reconciledItems: List<ItemEntity>,
+    localItems: List<ItemEntity>
+): List<ItemEntity> {
+    val localById = localItems.associateBy { it.id }
+
+    return reconciledItems.map { item ->
+        val local = localById[item.id]
+
+        if (
+            item.deletedAt == null &&
+            local != null &&
+            local.deletedAt == null &&
+            item.completed == local.completed
+        ) {
+            item.copy(position = local.position)
+        } else {
+            item
+        }
+    }
+}

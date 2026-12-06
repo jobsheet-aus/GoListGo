@@ -2,7 +2,6 @@ package net.golistgo.app
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
@@ -30,7 +29,7 @@ internal class ItemOperationSender(
      */
     suspend fun drainPendingOperations(
         accountId: String
-    ): Set<String> = sendMutex.withLock {
+    ): Set<String> = OnlineSyncBoundary.mutex.withLock {
         val refreshCandidates = mutableSetOf<String>()
         val blockedLists = mutableSetOf<String>()
 
@@ -102,10 +101,5 @@ internal class ItemOperationSender(
         }
 
         refreshCandidates.toSet()
-    }
-
-    companion object {
-        // Serialise delivery across Activity recreation.
-        private val sendMutex = Mutex()
     }
 }
