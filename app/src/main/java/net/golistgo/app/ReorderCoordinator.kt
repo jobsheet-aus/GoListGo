@@ -2,7 +2,6 @@ package net.golistgo.app
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 internal fun decodeReorderIds(json: String): List<String> {
@@ -176,10 +175,9 @@ internal class ReorderCoordinator(
     private val authRepository: AuthRepository,
     private val clientInstanceId: String
 ) {
-    private val reorderSendMutex = Mutex()
-
     suspend fun drainPendingReorders(accountId: String) {
-        reorderSendMutex.withLock {
+        val listsToRefresh =
+            OnlineSyncBoundary.mutex.withLock {
             val blockedLists =
                 dao.loadConflictReorderListIds(
                     accountId
@@ -190,8 +188,20 @@ internal class ReorderCoordinator(
 
             dao.loadSendableReorders(accountId)
                 .forEach { queued ->
-                    if (authRepository.currentUserId() != accountId) return@withLock
+                    if (authRepository.currentUserId() != accountId) {
+                        return@withLock refreshCandidates
+                    }
                     if (dao.loadListAccountState(queued.listId, accountId) == null) return@forEach
+                    if (
+                        dao.loadListItemOperations(
+                            accountId,
+                            queued.listId
+                        ).isNotEmpty()
+                    ) {
+                        blockedLists.add(queued.listId)
+                        return@forEach
+                    }
+
                     if (queued.listId in blockedLists) {
                         return@forEach
                     }
@@ -446,11 +456,20 @@ internal class ReorderCoordinator(
                     }
                 }
 
+            refreshCandidates
+        }
+
+        // Refresh outside the shared synchronisation boundary.
+        // refreshList acquires that boundary itself.
+
             // A remote refresh may have been deliberately
             // suppressed while an operation was unresolved.
             // Once the list's outbox is clear, merge the
             // authoritative server state.
-            refreshCandidates.forEach { listId ->
+            listsToRefresh.forEach { listId ->
+                if (authRepository.currentUserId() != accountId) {
+                    return
+                }
                 if (
                     dao.loadListReorders(
                         listId = listId,
@@ -460,7 +479,8 @@ internal class ReorderCoordinator(
                     try {
                         listSyncRepository.refreshList(
                             listId = listId,
-                            dao = dao
+                            dao = dao,
+                            accountId = accountId
                         )
                     } catch (
                         exception: CancellationException
@@ -475,6 +495,5 @@ internal class ReorderCoordinator(
                     }
                 }
             }
-        }
     }
 }

@@ -331,6 +331,40 @@ private fun GoListGoApp(
         )
     }
 
+    val itemOperationSender = remember(
+        dao,
+        listSyncRepository,
+        authRepository,
+        store,
+        clientInstanceId
+    ) {
+        ItemOperationSender(
+            dao,
+            listSyncRepository,
+            authRepository,
+            store,
+            clientInstanceId
+        )
+    }
+
+    val onlineSyncCoordinator = remember(
+        dao,
+        itemOperationSender,
+        reorderCoordinator,
+        listSyncRepository,
+        authRepository,
+        store
+    ) {
+        OnlineSyncCoordinator(
+            dao,
+            itemOperationSender,
+            reorderCoordinator,
+            listSyncRepository,
+            authRepository,
+            store
+        )
+    }
+
     val listWorkspace = remember(
         dao,
         listSyncRepository,
@@ -432,6 +466,10 @@ private fun GoListGoApp(
     suspend fun refreshVisibleListSet(
         preservedListId: String?
     ) {
+        val accountId = authRepository.currentUserId()
+
+        onlineSyncCoordinator.request(accountId)
+
         listWorkspace.refreshVisibleListSet(
             preservedListId = preservedListId,
             currentPage = { pagerState.currentPage },
@@ -442,6 +480,8 @@ private fun GoListGoApp(
     suspend fun reconcileAccountAccess(
         accountId: String
     ) {
+        onlineSyncCoordinator.request(accountId)
+
         listWorkspace.reconcileAccountAccess(
             accountId = accountId,
             currentPage = { pagerState.currentPage },
@@ -1060,6 +1100,10 @@ private fun GoListGoApp(
         coroutineScope.launch {
             try {
                 action()
+
+                if (list.onlineState != "LOCAL") {
+                    onlineSyncCoordinator.request(accountId)
+                }
             } catch (
                 exception: kotlinx.coroutines.CancellationException
             ) {
@@ -1091,21 +1135,36 @@ private fun GoListGoApp(
     }
 
     LaunchedEffect(
-        onlineDiscoveryGeneration
+        onlineSyncCoordinator,
+        activeListRestored,
+        authState.initialized,
+        authState.userId
     ) {
-        if (onlineDiscoveryGeneration == 0) {
+        if (
+            !activeListRestored ||
+            !authState.initialized
+        ) {
             return@LaunchedEffect
         }
 
         val accountId =
-            authRepository.currentUserId()
-                ?: return@LaunchedEffect
+            authState.userId ?: return@LaunchedEffect
 
-        reorderCoordinator.drainPendingReorders(
-            accountId
-        )
+        onlineSyncCoordinator.run(accountId) {
+            rebuildVisibleLists(
+                accountId,
+                store.loadLastActiveListId()
+            )
+        }
+    }
 
-        rebuildVisibleLists(accountId, store.loadLastActiveListId())
+    LaunchedEffect(
+        onlineDiscoveryGeneration,
+        authState.userId
+    ) {
+        if (onlineDiscoveryGeneration > 0) {
+            onlineSyncCoordinator.request(authState.userId)
+        }
     }
 
     LaunchedEffect(fontScale) {
@@ -2958,11 +3017,10 @@ private fun GoListGoApp(
                                             "Cannot enqueue online reorder without an active account list=${list.id}"
                                         )
 
-                                        reorderWriteMutex.withLock {
-                                            dao.updateItems(
-                                                changedItems
-                                            )
-                                        }
+                                        rebuildVisibleLists(
+                                            authRepository.currentUserId(),
+                                            list.id
+                                        )
 
                                         return@launch
                                     }
@@ -3024,7 +3082,7 @@ private fun GoListGoApp(
                                         )
                                     }
 
-                                    reorderCoordinator.drainPendingReorders(
+                                    onlineSyncCoordinator.request(
                                         accountId
                                     )
                                 }
