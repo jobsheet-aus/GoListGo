@@ -44,10 +44,10 @@ internal fun AuthDialog(
     emailVerification: EmailVerificationController,
     repository: AuthRepository,
     authState: AuthState,
-    profileRepository: ProfileRepository,
+    profileController: ProfileController,
     onOpenNotificationSettings: () -> Unit,
     onDeleteOnlineAccount: () -> Unit,
-    onSignedIn: () -> Unit,
+    onProfileReady: (newlyAuthenticated: Boolean) -> Unit,
     continueAfterProfile: Boolean = false,
     invitationSignIn: Boolean = false,
     onDismiss: () -> Unit
@@ -69,73 +69,78 @@ internal fun AuthDialog(
     var message by remember {
         mutableStateOf<String?>(null)
     }
-    var profile by remember(authState.userId) {
-        mutableStateOf<Profile?>(null)
-    }
-    var profileLoaded by remember(authState.userId) {
-        mutableStateOf(false)
-    }
+    val profileState = profileController.state
+
+    val profileMatchesAccount =
+        profileState.accountId == authState.userId &&
+            repository.currentUserId() == authState.userId
+
+    val profile =
+        profileState.profile.takeIf { profileMatchesAccount }
+
+    val profileLoaded =
+        profileMatchesAccount &&
+            profileState.status in setOf(
+                ProfileStatus.REQUIRED,
+                ProfileStatus.READY
+            )
+
+    val profileBusy =
+        authState.isSignedIn &&
+            (
+                !profileMatchesAccount ||
+                    profileState.status ==
+                        ProfileStatus.LOADING ||
+                    profileState.saving
+            )
+
     var displayName by remember(authState.userId) {
         mutableStateOf("")
     }
+
     var editingDisplayName by remember(authState.userId) {
         mutableStateOf(false)
     }
+
     var displayNameEdit by remember(authState.userId) {
         mutableStateOf(TextFieldValue(""))
-    }
-    var profileLoadAttempt by remember(authState.userId) {
-        mutableStateOf(0)
     }
 
     var awaitingProfileCompletion by remember {
         mutableStateOf(false)
     }
 
+    var completedAccount by remember {
+        mutableStateOf<String?>(null)
+    }
+
     LaunchedEffect(
         authState.initialized,
         authState.userId,
-        profileLoadAttempt
+        profileState.status,
+        awaitingProfileCompletion,
+        continueAfterProfile
     ) {
-        if (!authState.initialized) {
+        val accountId = authState.userId
+
+        if (accountId == null) {
+            completedAccount = null
             return@LaunchedEffect
         }
 
-        if (!authState.isSignedIn) {
-            profile = null
-            profileLoaded = false
-            displayName = ""
-        } else {
-            emailVerification.clear()
-            busy = true
-            message = null
+        emailVerification.clear()
 
-            try {
-                val accountId = requireNotNull(authState.userId)
-                val result = profileRepository.loadMyProfile(accountId)
+        if (profileController.isReady(accountId) &&
+            (awaitingProfileCompletion || continueAfterProfile) &&
+            completedAccount != accountId
+        ) {
+            val newlyAuthenticated =
+                awaitingProfileCompletion
 
-                if (repository.currentUserId() == accountId) {
-                    profile = result
-                    displayName = result?.displayName
-                        ?.takeUnless { requiresDisplayName(it) }
-                        .orEmpty()
-                    profileLoaded = true
+            completedAccount = accountId
+            awaitingProfileCompletion = false
 
-                    if (!requiresDisplayName(result?.displayName) &&
-                        (awaitingProfileCompletion || continueAfterProfile)
-                    ) {
-                        awaitingProfileCompletion = false
-                        onSignedIn()
-                    }
-                }
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                profileLoaded = false
-                message = "Could not load online account details"
-            } finally {
-                busy = false
-            }
+            onProfileReady(newlyAuthenticated)
         }
     }
 
@@ -162,7 +167,7 @@ internal fun AuthDialog(
     }
 
     AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = { if (!busy && !profileState.saving) onDismiss() },
         title = {
             Text(if (authState.isSignedIn) "Account profile" else if (codeRequested) "Verify email" else "Sign in")
         },
@@ -172,19 +177,25 @@ internal fun AuthDialog(
                     Text("Loading account")
                 } else if (authState.isSignedIn) {
                     if (!profileLoaded) {
-                        if (busy) {
+                        if (profileBusy) {
                             Text("Loading account profile")
                         } else {
                             TextButton(
                                 onClick = {
-                                    profileLoadAttempt += 1
+                                    val accountId =
+                                        authState.userId
+                                            ?: return@TextButton
+
+                                    coroutineScope.launch {
+                                        profileController.refresh(accountId)
+                                    }
                                 }
                             ) {
                                 Text("Retry")
                             }
                         }
                     } else if (
-                        requiresDisplayName(profile?.displayName)
+                        profileState.status == ProfileStatus.REQUIRED
                     ) {
                         Text("Choose your display name")
 
@@ -217,7 +228,7 @@ internal fun AuthDialog(
                                 }
                             },
                             singleLine = true,
-                            enabled = !busy,
+                            enabled = !busy && !profileBusy,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -225,43 +236,23 @@ internal fun AuthDialog(
 
                         Button(
                             onClick = {
-                                busy = true
+                                val accountId =
+                                    authState.userId
+                                        ?: return@Button
+
                                 message = null
 
                                 coroutineScope.launch {
-                                    try {
-                                        val accountId =
-                                            requireNotNull(authState.userId)
-
-                                        val saved =
-                                            profileRepository.saveMyDisplayName(
-                                                displayName,
-                                                accountId
-                                            )
-
-                                        if (repository.currentUserId() == accountId) {
-                                            profile = saved
-                                            displayName = saved.displayName
-
-                                            if (awaitingProfileCompletion ||
-                                                continueAfterProfile
-                                            ) {
-                                                awaitingProfileCompletion = false
-                                                onSignedIn()
-                                            }
-                                        }
-                                    } catch (error: kotlinx.coroutines.CancellationException) {
-                                        throw error
-                                    } catch (error: Exception) {
-                                        message =
-                                            "Could not save display name"
-                                    } finally {
-                                        busy = false
-                                    }
+                                    profileController.save(
+                                        accountId,
+                                        displayName
+                                    )
                                 }
                             },
+
                             enabled =
                                 !busy &&
+                                    !profileBusy &&
                                     !requiresDisplayName(displayName)
                         ) {
                             Text("Continue")
@@ -386,7 +377,7 @@ internal fun AuthDialog(
 
                     TextButton(
                         onClick = onDeleteOnlineAccount,
-                        enabled = !busy
+                        enabled = !busy && !profileBusy
                     ) {
                         Text(
                             text = "Delete online account",
@@ -427,7 +418,7 @@ internal fun AuthDialog(
                             keyboardType = KeyboardType.Email,
                             imeAction = ImeAction.Next
                         ),
-                        enabled = !busy && !codeRequested,
+                        enabled = !busy && !profileBusy && !codeRequested,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -442,7 +433,7 @@ internal fun AuthDialog(
 
                         Button(
                             onClick = { sendCode() },
-                            enabled = !busy && email.isNotBlank()
+                            enabled = !busy && !profileBusy && email.isNotBlank()
                         ) {
                             Text("Send code")
                         }
@@ -453,7 +444,7 @@ internal fun AuthDialog(
                                 emailVerification.awaitCode(email)
                                 message = null
                             },
-                            enabled = !busy && email.isNotBlank()
+                            enabled = !busy && !profileBusy && email.isNotBlank()
                         ) {
                             Text("Enter verification code")
                         }
@@ -478,7 +469,7 @@ internal fun AuthDialog(
                                 keyboardType = KeyboardType.NumberPassword,
                                 imeAction = ImeAction.Done
                             ),
-                            enabled = !busy,
+                            enabled = !busy && !profileBusy,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -522,7 +513,7 @@ internal fun AuthDialog(
 
                         TextButton(
                             onClick = { sendCode() },
-                            enabled = !busy
+                            enabled = !busy && !profileBusy
                         ) {
                             Text("Resend code")
                         }
@@ -533,14 +524,19 @@ internal fun AuthDialog(
                                 emailVerification.clear()
                                 message = null
                             },
-                            enabled = !busy
+                            enabled = !busy && !profileBusy
                         ) {
                             Text("Use a different email address")
                         }
                     }
                 }
 
-                message?.let {
+                val visibleMessage =
+                    message ?: profileState.error.takeIf {
+                        authState.isSignedIn && profileMatchesAccount
+                    }
+
+                visibleMessage?.let {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(it)
                 }
@@ -549,7 +545,7 @@ internal fun AuthDialog(
         confirmButton = {
             TextButton(
                 onClick = onDismiss,
-                enabled = !busy
+                enabled = !busy && !profileState.saving
             ) {
                 Text("Close")
             }
@@ -558,7 +554,7 @@ internal fun AuthDialog(
 
     if (editingDisplayName && profile != null) {
         AlertDialog(
-            onDismissRequest = { if (!busy) editingDisplayName = false },
+            onDismissRequest = { if (!busy && !profileBusy) editingDisplayName = false },
             title = { Text("Edit display name") },
             text = {
                 Column {
@@ -575,43 +571,35 @@ internal fun AuthDialog(
                             }
                         },
                         singleLine = true,
-                        enabled = !busy,
+                        enabled = !busy && !profileBusy,
                         modifier = Modifier.fillMaxWidth().focusRequester(displayNameFocusRequester)
                     )
-                    message?.let { Text(it) }
+                    (message ?: profileState.error)?.let {
+                        Text(it)
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
                     enabled = !busy &&
+                        !profileBusy &&
                         !requiresDisplayName(displayNameEdit.text) &&
                         displayNameEdit.text.trim() != profile?.displayName,
                     onClick = {
-                        busy = true
+                        val accountId =
+                            authState.userId
+                                ?: return@TextButton
+
                         message = null
+
                         coroutineScope.launch {
-                            try {
-                                val accountId =
-                                    requireNotNull(authState.userId)
-
-                                val saved =
-                                    profileRepository.saveMyDisplayName(
-                                        displayNameEdit.text,
-                                        accountId
-                                    )
-
-                                if (repository.currentUserId() == accountId) {
-                                    profile = saved
-                                    displayName = saved.displayName
-                                    editingDisplayName = false
-                                    message = "Display name saved"
-                                }
-                            } catch (error: kotlinx.coroutines.CancellationException) {
-                                throw error
-                            } catch (error: Exception) {
-                                message = "Could not save display name"
-                            } finally {
-                                busy = false
+                            if (profileController.save(
+                                    accountId,
+                                    displayNameEdit.text
+                                )
+                            ) {
+                                editingDisplayName = false
+                                message = "Display name saved"
                             }
                         }
                     }
@@ -619,7 +607,7 @@ internal fun AuthDialog(
             },
             dismissButton = {
                 TextButton(
-                    enabled = !busy,
+                    enabled = !busy && !profileBusy,
                     onClick = { editingDisplayName = false; message = null }
                 ) { Text("Cancel") }
             }

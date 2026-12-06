@@ -332,6 +332,21 @@ private fun GoListGoApp(
     val pushDeviceRepository = remember { PushDeviceRepository() }
     val pushOutboxRepository = remember { PushOutboxRepository() }
     val profileRepository = remember { ProfileRepository() }
+
+    val profileController = remember(
+        profileRepository,
+        authRepository
+    ) {
+        ProfileController(
+            loadProfile = { accountId ->
+                profileRepository.loadMyProfile(accountId)
+            },
+            saveDisplayName = { accountId, name ->
+                profileRepository.saveMyDisplayName(name, accountId)
+            },
+            currentAccountId = authRepository::currentUserId
+        )
+    }
     val sharingRepository = remember {
         SharingRepository(profileRepository)
     }
@@ -360,6 +375,18 @@ private fun GoListGoApp(
     val authState by authRepository.authState.collectAsState(
         initial = AuthState()
     )
+    LaunchedEffect(authState.initialized, authState.userId) {
+        if (authState.initialized) {
+            val accountId = authState.userId
+
+            profileController.updateAccount(accountId)
+
+            if (accountId != null) {
+                profileController.refresh(accountId)
+            }
+        }
+    }
+
     val invitationRepository = remember { InvitationRepository() }
     val invitationController = remember(authState.userId) {
         InvitationController(
@@ -1016,6 +1043,11 @@ private fun GoListGoApp(
 
         if (!ownerCurrent()) return
 
+        if (!profileController.isReady(accountId)) {
+            showListSharing = true
+            return
+        }
+
         val token =
             sharingController.beginMutation(accountId)
                 ?: return
@@ -1539,6 +1571,8 @@ private fun GoListGoApp(
     }
 
     fun startOnlineConversion(accountId: String) {
+        if (!profileController.isReady(accountId)) return
+
         val listId = sharingController.listId ?: return
         if (authRepository.currentUserId() != accountId) return
 
@@ -1598,42 +1632,17 @@ private fun GoListGoApp(
 
     fun confirmOnlineAvailability() {
         if (!authState.initialized) return
+
+        if (!sharingController.awaitAuthentication()) return
+
         val accountId = authRepository.currentUserId()
-        if (accountId == null) {
-            if (sharingController.awaitAuthentication()) {
-                showListSharing = true
-            }
+
+        if (accountId != null &&
+            profileController.isReady(accountId)
+        ) {
+            startOnlineConversion(accountId)
         } else {
-            if (!sharingController.awaitAuthentication()) return
-
-            val workspace = sharingController.workspaceIdentity
-
-            coroutineScope.launch {
-                try {
-                    val profile =
-                        profileRepository.loadMyProfile(accountId)
-
-                    if (authRepository.currentUserId() != accountId ||
-                        !sharingController.isWorkspace(workspace, accountId) ||
-                        sharingController.phase != SharingPhase.AUTHENTICATING
-                    ) return@launch
-
-                    if (requiresDisplayName(profile?.displayName)) {
-                        showListSharing = true
-                    } else {
-                        startOnlineConversion(accountId)
-                    }
-                } catch (exception: CancellationException) {
-                    throw exception
-                } catch (exception: Exception) {
-                    if (authRepository.currentUserId() == accountId &&
-                        sharingController.isWorkspace(workspace, accountId) &&
-                        sharingController.phase == SharingPhase.AUTHENTICATING
-                    ) {
-                        showListSharing = true
-                    }
-                }
-            }
+            showListSharing = true
         }
     }
 
@@ -1907,6 +1916,7 @@ private fun GoListGoApp(
                                     invitationController.invalidate()
                                     invitationNavigation.updateAccount(null)
                                     sharingController.updateAccount(null)
+                                    profileController.updateAccount(null)
 
                                     val loadedLists =
                                         dao.loadVisibleLists(null)
@@ -1970,11 +1980,13 @@ private fun GoListGoApp(
             AuthDialog(
                 invitationSignIn = emailInvitationLink != null,
                 continueAfterProfile =
-                    sharingController.phase == SharingPhase.AUTHENTICATING,
+                    sharingController.phase == SharingPhase.AUTHENTICATING ||
+                        invitationWorkspace != null ||
+                        sharingController.phase == SharingPhase.MANAGING,
                 emailVerification = emailVerification,
                 repository = authRepository,
                 authState = authState,
-                profileRepository = profileRepository,
+                profileController = profileController,
                 onOpenNotificationSettings = {
                     val intent =
                         Intent(
@@ -1992,9 +2004,14 @@ private fun GoListGoApp(
                     showListSharing = false
                     showDeleteAccount = true
                 },
-                onSignedIn = {
+                onProfileReady = profileReady@{ newlyAuthenticated ->
                     val signedInAccountId =
                         authRepository.currentUserId()
+                            ?: return@profileReady
+
+                    if (!profileController.isReady(signedInAccountId)) {
+                        return@profileReady
+                    }
 
                     sharingController.updateAccount(signedInAccountId)
 
@@ -2005,16 +2022,46 @@ private fun GoListGoApp(
                         }
 
                     if (pendingSharingWorkspace != null ||
-                        emailInvitationLink != null
+                        emailInvitationLink != null ||
+                        invitationWorkspace != null ||
+                        sharingController.phase == SharingPhase.MANAGING
                     ) {
                         showListSharing = false
                     }
+                    fun resumeSharingConversion() {
+                        if (sharingController.isWorkspace(
+                                pendingSharingWorkspace,
+                                signedInAccountId
+                            ) &&
+                            sharingController.phase ==
+                                SharingPhase.AUTHENTICATING &&
+                            authRepository.currentUserId() ==
+                                signedInAccountId &&
+                            profileController.isReady(signedInAccountId)
+                        ) {
+                            startOnlineConversion(signedInAccountId)
+                        }
+                    }
+
+                    if (!newlyAuthenticated) {
+                        resumeSharingConversion()
+                        return@profileReady
+                    }
+
                     coroutineScope.launch {
                         try {
+                            if (authRepository.currentUserId() !=
+                                signedInAccountId
+                            ) return@launch
+
                             refreshVisibleListSet(store.loadLastActiveListId())
 
+                            if (authRepository.currentUserId() !=
+                                signedInAccountId
+                            ) return@launch
+
                             store.saveActivePushUserId(
-                                authRepository.currentUserId()
+                                signedInAccountId
                             )
 
                             try {
@@ -2024,6 +2071,8 @@ private fun GoListGoApp(
                                     store = store,
                                     clientInstanceId = clientInstanceId
                                 )
+                            } catch (exception: CancellationException) {
+                                throw exception
                             } catch (exception: Exception) {
                                 Log.w(
                                     "GoListGoPush",
@@ -2032,10 +2081,15 @@ private fun GoListGoApp(
                                 )
                             }
 
+                            if (authRepository.currentUserId() !=
+                                signedInAccountId
+                            ) return@launch
+
                             offerNotificationPermission()
 
-
                             rebuildVisibleLists(signedInAccountId)
+                        } catch (exception: CancellationException) {
+                            throw exception
                         } catch (exception: Exception) {
                             Log.e(
                                 "GoListGoSync",
@@ -2043,30 +2097,18 @@ private fun GoListGoApp(
                                 exception
                             )
 
-                            Toast.makeText(
-                                context,
-                                "Could not load online lists",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } finally {
-                            if (sharingController.isWorkspace(
-                                    pendingSharingWorkspace,
-                                    signedInAccountId
-                                ) &&
-                                sharingController.phase ==
-                                    SharingPhase.AUTHENTICATING
+                            if (authRepository.currentUserId() ==
+                                signedInAccountId
                             ) {
-                                if (signedInAccountId != null && authRepository.currentUserId() == signedInAccountId) {
-                                    startOnlineConversion(signedInAccountId)
-                                } else {
-                                    sharingController.failAuthentication(
-                                        pendingSharingWorkspace,
-                                        signedInAccountId,
-                                        "Sign in to continue"
-                                    )
-                                }
+                                Toast.makeText(
+                                    context,
+                                    "Could not load online lists",
+                                    Toast.LENGTH_LONG
+                                ).show()
                             }
                         }
+
+                        resumeSharingConversion()
                     }
                 },
                 onDismiss = {
@@ -2219,6 +2261,7 @@ private fun GoListGoApp(
                                     invitationController.invalidate()
                                     invitationNavigation.updateAccount(null)
                                     sharingController.updateAccount(null)
+                                    profileController.updateAccount(null)
 
                                     val loadedLists =
                                         dao.loadVisibleLists(null)
@@ -3863,8 +3906,13 @@ private fun GoListGoApp(
                         onBlockedSenders = {
                             invitationNavigation.openWorkspace(InvitationWorkspace.BLOCKED)
                         },
-                        onAction = { invitation, action ->
+                        onAction = action@{ invitation, action ->
                             val accountId = authState.userId
+
+                            if (!profileController.isReady(accountId)) {
+                                showListSharing = true
+                                return@action
+                            }
                             val actionNavigation =
                                 invitationNavigation.state
 
@@ -3953,7 +4001,12 @@ private fun GoListGoApp(
                         onDone = {
                             invitationNavigation.openWorkspace(InvitationWorkspace.PENDING)
                         },
-                        onUnblock = { senderId ->
+                        onUnblock = unblock@{ senderId ->
+                            if (!profileController.isReady(authState.userId)) {
+                                showListSharing = true
+                                return@unblock
+                            }
+
                             coroutineScope.launch {
                                 invitationController.unblock(senderId)
                             }
