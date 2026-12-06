@@ -1,3 +1,4 @@
+
 package net.golistgo.app
 
 import org.junit.Assert.*
@@ -31,12 +32,28 @@ class EmailVerificationControllerTest {
     @Test fun closingSharingDoesNotClearVerificationOrAuthoriseUpload() {
         val verification = EmailVerificationController(null) {}
         val sharing = SharingController()
-        sharing.open("local-list", local = true)
+
+        sharing.open(
+            "local-list",
+            local = true,
+            accountId = null
+        )
+
         assertTrue(sharing.awaitAuthentication())
+
         verification.awaitCode("person@example.com")
         sharing.close()
+
         assertEquals("person@example.com", verification.pendingEmail)
         assertNull(sharing.listId)
-        assertFalse(sharing.beginUpload())
+        assertNull(sharing.workspaceIdentity)
+
+        sharing.updateAccount("authenticated-account")
+
+        assertEquals("authenticated-account", sharing.accountId)
+        assertEquals(SharingPhase.IDLE, sharing.phase)
+        assertNull(sharing.listId)
+        assertNull(sharing.beginUpload("authenticated-account"))
+        assertFalse(sharing.busy)
     }
 }
