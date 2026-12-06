@@ -431,16 +431,88 @@ interface GoListGoDao {
         return online
     }
 
-    /** The user-visible order and durable operation must never be saved separately. */
+    suspend fun applyItemPositions(
+        listId: String,
+        positions: List<ItemPositionChange>,
+        updatedAt: Long,
+        accountId: String?
+    ) {
+        for (change in positions) {
+            val current = loadItem(
+                listId,
+                change.itemId
+            ) ?: continue
+
+            val updated = change.applyTo(
+                current,
+                updatedAt,
+                accountId
+            )
+
+            if (updated != current) {
+                updateItem(updated)
+            }
+        }
+    }
+
+    @Transaction
+    suspend fun saveLocalReorder(
+        listId: String,
+        positions: List<ItemPositionChange>,
+        updatedAt: Long
+    ) {
+        check(loadList(listId)?.onlineState == "LOCAL") {
+            "List is no longer local"
+        }
+
+        applyItemPositions(
+            listId,
+            positions,
+            updatedAt,
+            null
+        )
+    }
+
+    /** Commit position changes and durable reorder intent together. */
     @Transaction
     suspend fun saveReorderAndEnqueue(
-        changedItems: List<ItemEntity>,
+        positions: List<ItemPositionChange>,
         operation: PendingReorderEntity
     ) {
-        require(changedItems.isNotEmpty())
-        require(changedItems.all { it.listId == operation.listId })
-        require(loadListAccountState(operation.listId, operation.accountId) != null)
-        updateItems(changedItems)
+        require(positions.isNotEmpty())
+
+        check(
+            loadListAccountState(
+                operation.listId,
+                operation.accountId
+            ) != null
+        ) {
+            "List access withdrawn"
+        }
+
+        val moved = checkNotNull(
+            loadItem(
+                operation.listId,
+                operation.movedItemId
+            )
+        ) {
+            "Moved item no longer exists"
+        }
+
+        check(
+            moved.deletedAt == null &&
+                moved.completed == operation.movedCompleted
+        ) {
+            "Moved item changed during reorder"
+        }
+
+        applyItemPositions(
+            operation.listId,
+            positions,
+            operation.createdAt,
+            operation.accountId
+        )
+
         insertPendingReorder(operation)
     }
 

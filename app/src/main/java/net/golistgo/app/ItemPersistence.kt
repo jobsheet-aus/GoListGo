@@ -92,4 +92,33 @@ internal class ItemPersistence(
             )
         }
     }
+
+    suspend fun reorder(
+        list: ListEntity,
+        positions: List<ItemPositionChange>,
+        updatedAt: Long,
+        accountId: String?,
+        operation: PendingReorderEntity?
+    ) {
+        require(positions.isNotEmpty())
+
+        if (list.onlineState == "LOCAL") {
+            dao.saveLocalReorder(
+                list.id,
+                positions,
+                updatedAt
+            )
+        } else {
+            val account = requireAccount(accountId)
+            val queued = checkNotNull(operation)
+
+            require(queued.accountId == account)
+            require(queued.listId == list.id)
+
+            dao.saveReorderAndEnqueue(
+                positions,
+                queued
+            )
+        }
+    }
 }

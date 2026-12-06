@@ -80,7 +80,6 @@ import net.golistgo.app.ui.theme.GoListGoTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
@@ -723,7 +722,6 @@ private fun GoListGoApp(
     }
 
     val coroutineScope = rememberCoroutineScope()
-    val reorderWriteMutex = remember { Mutex() }
     var fontScale by remember { mutableFloatStateOf(store.loadFontScale()) }
     var showMenu by remember { mutableStateOf(false) }
     var openListMenuId by remember { mutableStateOf<String?>(null) }
@@ -2993,57 +2991,50 @@ private fun GoListGoApp(
                                 }
                             },
                             onReorderCommitted = {
-                                changedItems, movedItemId, baseOrderIds, targetOrderIds ->
-                                check(movedItemId in baseOrderIds)
-                                check(movedItemId in targetOrderIds)
+                                changedItems, movedItemId,
+                                baseOrderIds, targetOrderIds ->
 
-                                coroutineScope.launch {
-                                    if (list.onlineState == "LOCAL") {
-                                        reorderWriteMutex.withLock {
-                                            dao.updateItems(
-                                                changedItems
-                                            )
-                                        }
+                                val accountId =
+                                    authRepository.currentUserId()
 
-                                        return@launch
+                                val updatedAt =
+                                    System.currentTimeMillis()
+
+                                val positions =
+                                    changedItems.map { item ->
+                                        ItemPositionChange(
+                                            itemId = item.id,
+                                            completed = item.completed,
+                                            position = item.position
+                                        )
                                     }
 
-                                    val accountId =
-                                        authRepository.currentUserId()
+                                val byId =
+                                    items.associateBy { it.id }
 
-                                    if (accountId == null) {
-                                        Log.e(
-                                            "GoListGoSync",
-                                            "Cannot enqueue online reorder without an active account list=${list.id}"
-                                        )
+                                val movedItem =
+                                    byId[movedItemId]
 
-                                        rebuildVisibleLists(
-                                            authRepository.currentUserId(),
-                                            list.id
-                                        )
+                                val online =
+                                    list.onlineState != "LOCAL"
 
-                                        return@launch
-                                    }
+                                val operation =
+                                    if (
+                                        online &&
+                                        accountId != null &&
+                                        movedItem != null
+                                    ) {
+                                        val targetGroup =
+                                            targetOrderIds.filter { id ->
+                                                byId[id]?.completed ==
+                                                    movedItem.completed
+                                            }
 
-                                    val byId =
-                                        items.associateBy { it.id }
+                                        val movedIndex =
+                                            targetGroup.indexOf(movedItemId)
 
-                                    val movedItem =
-                                        byId[movedItemId]
-                                            ?: return@launch
+                                        check(movedIndex >= 0)
 
-                                    val targetGroup =
-                                        targetOrderIds.filter { itemId ->
-                                            byId[itemId]?.completed ==
-                                                movedItem.completed
-                                        }
-
-                                    val movedIndex =
-                                        targetGroup.indexOf(
-                                            movedItemId
-                                        )
-
-                                    val operation =
                                         PendingReorderEntity(
                                             operationId =
                                                 UUID.randomUUID().toString(),
@@ -3062,28 +3053,22 @@ private fun GoListGoApp(
                                                     movedIndex + 1
                                                 ),
                                             baseOrderJson =
-                                                encodeReorderIds(
-                                                    baseOrderIds
-                                                ),
+                                                encodeReorderIds(baseOrderIds),
                                             targetOrderJson =
-                                                encodeReorderIds(
-                                                    targetOrderIds
-                                                ),
-                                            createdAt =
-                                                System.currentTimeMillis()
+                                                encodeReorderIds(targetOrderIds),
+                                            createdAt = updatedAt
                                         )
-
-                                    reorderWriteMutex.withLock {
-                                        dao.saveReorderAndEnqueue(
-                                            changedItems =
-                                                changedItems,
-                                            operation =
-                                                operation
-                                        )
+                                    } else {
+                                        null
                                     }
 
-                                    onlineSyncCoordinator.request(
-                                        accountId
+                                persistItemAction(accountId, list) {
+                                    itemPersistence.reorder(
+                                        list = list,
+                                        positions = positions,
+                                        updatedAt = updatedAt,
+                                        accountId = accountId,
+                                        operation = operation
                                     )
                                 }
                             },
