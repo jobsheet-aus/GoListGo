@@ -55,17 +55,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -350,22 +345,29 @@ private fun GoListGoApp(
         )
     }
 
-    val lists = remember { mutableStateListOf<ListEntity>() }
-    val itemsByList = remember {
-        mutableStateMapOf<String, SnapshotStateList<ItemEntity>>()
+    val listWorkspace = remember(
+        dao,
+        listSyncRepository,
+        authRepository,
+        store
+    ) {
+        ListWorkspace(
+            dao,
+            listSyncRepository,
+            authRepository,
+            store
+        )
     }
-    val indexByListId by remember {
-        derivedStateOf {
-            lists.withIndex().associate { (index, list) ->
-                list.id to index
-            }
-        }
-    }
+
+    val lists = listWorkspace.lists
+    val itemsByList = listWorkspace.itemsByList
+
     val pagerState = rememberPagerState(
         pageCount = { lists.size }
     )
-    var activeListRestored by remember { mutableStateOf(false) }
-    var onlineDiscoveryGeneration by remember { mutableStateOf(0) }
+    val activeListRestored = listWorkspace.activeListRestored
+    val onlineDiscoveryGeneration =
+        listWorkspace.onlineDiscoveryGeneration
     val authState by authRepository.authState.collectAsState(
         initial = AuthState()
     )
@@ -429,47 +431,36 @@ private fun GoListGoApp(
         }
     }
 
-    val visibleListMutex = remember { Mutex() }
-
-    suspend fun rebuildVisibleLists(accountId: String?, preservedListId: String? = null) =
-        visibleListMutex.withLock {
-            if (authRepository.currentUserId() != accountId) return@withLock
-            val loadedLists = dao.loadVisibleLists(accountId)
-            val loadedItems = loadedLists.associate { it.id to dao.loadItems(it.id) }
-            if (authRepository.currentUserId() != accountId) return@withLock
-            val selection = lists.getOrNull(pagerState.currentPage)?.id ?: preservedListId
-            val index = loadedLists.indexOfFirst { it.id == selection }.coerceAtLeast(0)
-            Snapshot.withMutableSnapshot {
-                lists.clear()
-                lists.addAll(loadedLists)
-                itemsByList.clear()
-                loadedLists.forEach { list ->
-                    itemsByList[list.id] = mutableStateListOf<ItemEntity>().apply {
-                        addAll(loadedItems[list.id].orEmpty())
-                    }
-                }
-            }
-            if (lists.isNotEmpty()) pagerState.requestScrollToPage(index)
-        }
-
-    suspend fun refreshVisibleListSet(preservedListId: String?) {
-        val accountId = authRepository.currentUserId() ?: return
-        listSyncRepository.discoverOnlineLists(dao) {
-            rebuildVisibleLists(accountId, preservedListId)
-        }
-        rebuildVisibleLists(accountId, preservedListId)
+    suspend fun rebuildVisibleLists(
+        accountId: String?,
+        preservedListId: String? = null
+    ) {
+        listWorkspace.rebuildVisibleLists(
+            accountId = accountId,
+            preservedListId = preservedListId,
+            currentPage = { pagerState.currentPage },
+            onSelectPage = { pagerState.requestScrollToPage(it) }
+        )
     }
 
-    suspend fun reconcileAccountAccess(accountId: String) {
-        if (authRepository.currentUserId() != accountId) return
-        try {
-            refreshVisibleListSet(store.loadLastActiveListId())
-            if (authRepository.currentUserId() == accountId) onlineDiscoveryGeneration += 1
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (exception: Exception) {
-            Log.w("GoListGoSync", "Account access reconciliation failed", exception)
-        }
+    suspend fun refreshVisibleListSet(
+        preservedListId: String?
+    ) {
+        listWorkspace.refreshVisibleListSet(
+            preservedListId = preservedListId,
+            currentPage = { pagerState.currentPage },
+            onSelectPage = { pagerState.requestScrollToPage(it) }
+        )
+    }
+
+    suspend fun reconcileAccountAccess(
+        accountId: String
+    ) {
+        listWorkspace.reconcileAccountAccess(
+            accountId = accountId,
+            currentPage = { pagerState.currentPage },
+            onSelectPage = { pagerState.requestScrollToPage(it) }
+        )
     }
 
     LaunchedEffect(
@@ -503,50 +494,15 @@ private fun GoListGoApp(
 
         authRepository.awaitSessionInitialization()
 
+        listWorkspace.restore(
+            authRepository.currentUserId()
+        ) { index ->
+            pagerState.requestScrollToPage(index)
+        }
+
         val accountId = authRepository.currentUserId()
 
         store.saveActivePushUserId(accountId)
-
-        val loadedLists =
-            dao.loadVisibleLists(accountId)
-
-        val loadedItems =
-            loadedLists.associate { loadedList ->
-                loadedList.id to dao.loadItems(loadedList.id)
-            }
-
-        Snapshot.withMutableSnapshot {
-            lists.clear()
-            lists.addAll(loadedLists)
-
-            itemsByList.clear()
-
-            loadedLists.forEach { loadedList ->
-                itemsByList[loadedList.id] =
-                    mutableStateListOf<ItemEntity>().apply {
-                        addAll(
-                            loadedItems[loadedList.id]
-                                ?: emptyList()
-                        )
-                    }
-            }
-        }
-
-        if (lists.isNotEmpty()) {
-            val savedListId = store.loadLastActiveListId()
-            val savedIndex =
-                lists.indexOfFirst { it.id == savedListId }
-            val targetIndex =
-                if (savedIndex >= 0) {
-                    savedIndex
-                } else {
-                    0
-                }
-
-            pagerState.requestScrollToPage(targetIndex)
-        }
-
-        activeListRestored = true
 
         if (accountId == null) {
             return@LaunchedEffect
@@ -762,13 +718,12 @@ private fun GoListGoApp(
                         val refreshedItems = dao.loadItems(listId)
                         if (authRepository.currentUserId() != accountId ||
                             dao.loadListAccountState(listId, accountId) == null) return@collect
-                        val index = lists.indexOfFirst { it.id == listId }
-                        if (index >= 0 && refreshedList != null) {
-                            lists[index] = refreshedList.copy(onlineState = lists[index].onlineState)
-                            itemsByList[listId]?.apply {
-                                clear()
-                                addAll(refreshedItems)
-                            }
+                        if (refreshedList != null) {
+                            listWorkspace.publishRefreshedList(
+                                accountId,
+                                refreshedList,
+                                refreshedItems
+                            )
                         }
                     }
                 } catch (exception: CancellationException) {
@@ -922,14 +877,7 @@ private fun GoListGoApp(
 
             dao.updateList(updatedList)
 
-            val index =
-                lists.indexOfFirst {
-                    it.id == list.id
-                }
-
-            if (index >= 0) {
-                lists[index] = updatedList
-            }
+            listWorkspace.updateList(updatedList)
 
             true
         } catch (exception: Exception) {
@@ -1120,11 +1068,11 @@ private fun GoListGoApp(
                 )
 
                 check(current())
-                Snapshot.withMutableSnapshot {
-                    val index = lists.indexOfFirst { it.id == listId }
-                    if (index >= 0) lists[index] = online
-                    itemsByList[listId] = mutableStateListOf<ItemEntity>().apply { addAll(verified) }
-                }
+                listWorkspace.publishConvertedList(
+                    accountId,
+                    online,
+                    verified
+                )
                 sharingController.converted(operation)
                 Toast.makeText(context, "List available online", Toast.LENGTH_SHORT).show()
             } catch (exception: CancellationException) {
@@ -1432,20 +1380,8 @@ private fun GoListGoApp(
                                     sharingController.updateAccount(null)
                                     profileController.updateAccount(null)
 
-                                    val loadedLists =
-                                        dao.loadVisibleLists(null)
-
-                                    lists.clear()
-                                    itemsByList.clear()
-
-                                    loadedLists.forEach { list ->
-                                        lists.add(list)
-                                        itemsByList[list.id] =
-                                            mutableStateListOf<ItemEntity>().apply {
-                                                addAll(
-                                                    dao.loadItems(list.id)
-                                                )
-                                            }
+                                    listWorkspace.restoreSignedOutWorkspace {
+                                        pagerState.requestScrollToPage(it)
                                     }
 
                                     showSignOutConfirmation = false
@@ -1777,18 +1713,8 @@ private fun GoListGoApp(
                                     sharingController.updateAccount(null)
                                     profileController.updateAccount(null)
 
-                                    val loadedLists =
-                                        dao.loadVisibleLists(null)
-
-                                    lists.clear()
-                                    itemsByList.clear()
-
-                                    loadedLists.forEach { list ->
-                                        lists.add(list)
-                                        itemsByList[list.id] =
-                                            mutableStateListOf<ItemEntity>().apply {
-                                                addAll(dao.loadItems(list.id))
-                                            }
+                                    listWorkspace.restoreSignedOutWorkspace {
+                                        pagerState.requestScrollToPage(it)
                                     }
 
                                     showDeleteAccount = false
@@ -2034,14 +1960,13 @@ private fun GoListGoApp(
                             coroutineScope.launch {
                                 dao.insertList(list)
 
-                                lists.add(list)
-                                itemsByList[list.id] =
-                                    mutableStateListOf<ItemEntity>()
+                                val targetIndex =
+                                    listWorkspace.addList(list)
 
                                 showNewListDialog = false
 
                                 pagerState.requestScrollToPage(
-                                    lists.lastIndex
+                                    targetIndex
                                 )
                             }
                         }
@@ -2204,35 +2129,20 @@ private fun GoListGoApp(
                                         lists.getOrNull(
                                             pagerState.currentPage
                                         )?.id
-                                    val deleteIndex =
-                                        lists.indexOfFirst {
-                                            it.id == deleteList.id
-                                        }
-
-                                    itemsByList.remove(deleteList.id)
-
-                                    if (deleteIndex >= 0) {
-                                        lists.removeAt(deleteIndex)
-                                    }
+                                    val targetIndex =
+                                        listWorkspace.removeList(
+                                            deleteList.id,
+                                            selectedListId
+                                        )
 
                                     deleteListId = null
 
-                                    if (lists.isNotEmpty()) {
-                                        val preservedIndex =
-                                            selectedListId?.let { id ->
-                                                indexByListId[id]
-                                            }
-                                        val targetIndex =
-                                            preservedIndex
-                                                ?: deleteIndex.coerceIn(
-                                                    0,
-                                                    lists.lastIndex
-                                                )
-
+                                    if (targetIndex != null) {
                                         pagerState.scrollToPage(
                                             targetIndex
                                         )
                                     }
+
                                 } catch (exception: Exception) {
                                     Log.e(
                                         "GoListGoSync",
@@ -2839,7 +2749,7 @@ private fun GoListGoApp(
                                     .height(28.dp)
                                     .clickable {
                                         val targetIndex =
-                                            indexByListId[targetListId]
+                                            listWorkspace.indexByListId[targetListId]
                                         if (targetIndex != null) {
                                             editingOpenListNameId = null
                                             pagerState.requestScrollToPage(
@@ -2857,7 +2767,7 @@ private fun GoListGoApp(
                                     .weight(1f)
                                     .clickable {
                                         val targetIndex =
-                                            indexByListId[targetListId]
+                                            listWorkspace.indexByListId[targetListId]
                                         if (targetIndex != null) {
                                             editingOpenListNameId = null
                                             pagerState.requestScrollToPage(
