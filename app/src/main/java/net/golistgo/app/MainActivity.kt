@@ -77,26 +77,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import net.golistgo.app.ui.theme.GoListGoTheme
-import io.github.jan.supabase.realtime.broadcastFlow
-import io.github.jan.supabase.realtime.channel
-import io.github.jan.supabase.realtime.realtime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
-
-@Serializable
-private data class RealtimeListChangedPayload(
-    @SerialName("list_id")
-    val listId: String,
-
-    @SerialName("origin_client_id")
-    val originClientId: String? = null
-)
 
 internal class SharingNotificationRoute(
     val eventType: String,
@@ -615,34 +601,34 @@ private fun GoListGoApp(
         reconcileAccountAccess(accountId)
     }
 
-    LaunchedEffect(activeListRestored, authState.userId) {
+    val realtimeCoordinator = remember(
+        dao,
+        authRepository,
+        listSyncRepository,
+        listWorkspace,
+        clientInstanceId
+    ) {
+        RealtimeCoordinator(
+            dao,
+            authRepository,
+            listSyncRepository,
+            listWorkspace,
+            clientInstanceId
+        )
+    }
+
+    LaunchedEffect(
+        realtimeCoordinator,
+        activeListRestored,
+        authState.userId
+    ) {
         if (!activeListRestored) return@LaunchedEffect
-        val accountId = authState.userId ?: return@LaunchedEffect
-        val client = GoListGoSupabase.client
-        val channel = client.channel("jsimplelist:account:$accountId") { isPrivate = true }
-        val requests = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
-        try {
-            client.realtime.setAuth()
-            val changes = channel.broadcastFlow<kotlinx.serialization.json.JsonObject>(event = "access_changed")
-            launch { changes.collect { requests.trySend(Unit) } }
-            launch {
-                channel.status.collect { status ->
-                    if (status == io.github.jan.supabase.realtime.RealtimeChannel.Status.SUBSCRIBED) {
-                        requests.trySend(Unit)
-                    }
-                }
-            }
-            channel.subscribe(blockUntilSubscribed = false)
-            for (request in requests) reconcileAccountAccess(accountId)
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (exception: Exception) {
-            Log.w("GoListGoSync", "Account subscription failed", exception)
-        } finally {
-            requests.close()
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                client.realtime.removeChannel(channel)
-            }
+
+        val accountId = authState.userId
+            ?: return@LaunchedEffect
+
+        realtimeCoordinator.observeAccount(accountId) {
+            reconcileAccountAccess(it)
         }
     }
 
@@ -662,92 +648,22 @@ private fun GoListGoApp(
         }
 
     LaunchedEffect(
+        realtimeCoordinator,
         currentRealtimeListId,
-        clientInstanceId,
         authState.userId
     ) {
-        val listId = currentRealtimeListId ?: return@LaunchedEffect
-        val accountId = authState.userId ?: return@LaunchedEffect
+        val listId = currentRealtimeListId
+            ?: return@LaunchedEffect
 
-        val client = GoListGoSupabase.client
+        val accountId = authState.userId
+            ?: return@LaunchedEffect
 
-        val channel =
-            client.channel(
-                "jsimplelist:list:$listId"
-            ) {
-                isPrivate = true
-            }
-
-        try {
-            client.realtime.setAuth()
-
-            val changes =
-                channel.broadcastFlow<RealtimeListChangedPayload>(
-                    event = "list_changed"
-                )
-
-            channel.subscribe(
-                blockUntilSubscribed = false
-            )
-
-            changes.collect { payload ->
-                if (payload.listId != listId) {
-                    return@collect
-                }
-
-                if (payload.originClientId == clientInstanceId) {
-                    Log.d(
-                        "GoListGoSync",
-                        "Ignoring own realtime change list=$listId"
-                    )
-                    return@collect
-                }
-
-                Log.i(
-                    "GoListGoSync",
-                    "Realtime change received list=$listId origin=${payload.originClientId}"
-                )
-
-                try {
-                    val snapshot = listSyncRepository.refreshList(listId, dao)
-                    if (authRepository.currentUserId() != accountId) return@collect
-                    if (snapshot.state != "active") {
-                        rebuildVisibleLists(accountId)
-                    } else {
-                        val refreshedList = dao.loadList(listId)
-                        val refreshedItems = dao.loadItems(listId)
-                        if (authRepository.currentUserId() != accountId ||
-                            dao.loadListAccountState(listId, accountId) == null) return@collect
-                        if (refreshedList != null) {
-                            listWorkspace.publishRefreshedList(
-                                accountId,
-                                refreshedList,
-                                refreshedItems
-                            )
-                        }
-                    }
-                } catch (exception: CancellationException) {
-                    throw exception
-                } catch (exception: Exception) {
-                    reconcileAccountAccess(accountId)
-                    Log.e(
-                        "GoListGoSync",
-                        "Realtime refresh failed list=$listId",
-                        exception
-                    )
-                }
-            }
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (exception: Exception) {
-            Log.e(
-                "GoListGoSync",
-                "Realtime subscription failed list=$listId",
-                exception
-            )
-        } finally {
-            client.realtime.removeChannel(channel)
-        }
+        realtimeCoordinator.observeList(
+            listId = listId,
+            accountId = accountId,
+            rebuildVisibleLists = { rebuildVisibleLists(it) },
+            reconcileAccountAccess = { reconcileAccountAccess(it) }
+        )
     }
 
     val coroutineScope = rememberCoroutineScope()
