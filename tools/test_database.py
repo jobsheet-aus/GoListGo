@@ -32,6 +32,10 @@ ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
 CREATE FUNCTION realtime.topic() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_setting('realtime.topic', true) $$;
 CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, private boolean) RETURNS void LANGUAGE sql AS $$ INSERT INTO realtime.messages(payload,event,topic,private) VALUES ($1,$2,$3,$4) $$;
 GRANT USAGE ON SCHEMA realtime TO anon, authenticated, service_role;
+
+ALTER TABLE auth.users
+    ADD COLUMN IF NOT EXISTS deleted_at timestamptz,
+    ADD COLUMN IF NOT EXISTS is_anonymous boolean NOT NULL DEFAULT false;
 '''
 
 INVITATION_TEST_HELPER = '''
@@ -617,106 +621,6 @@ def test_concurrent_support_submission():
     print('PASS: concurrent support submission', flush=True)
 
 
-def test_concurrent_support_email_claims():
-    """Competing email workers must not claim the same job."""
-    import json
-    from threading import Barrier
-    from concurrent.futures import ThreadPoolExecutor
-
-    owner, staff = (str(uuid.uuid4()) for _ in range(2))
-
-    sql(DB, query=(
-        "INSERT INTO auth.users(id,email,email_confirmed_at) VALUES "
-        f"('{owner}','{owner}@example.invalid',now()),"
-        f"('{staff}','{staff}@example.invalid',now()); "
-        "INSERT INTO jsimplelist_private.support_staff(user_id) "
-        f"VALUES ('{staff}');"
-    ))
-
-    try:
-        claims = json.dumps({'sub': owner})
-
-        thread_id = sql(DB, query=(
-            "SET ROLE authenticated; "
-            f"SET request.jwt.claims = '{claims}'; "
-            "SELECT jsimplelist.create_support_thread("
-            "'Concurrent delivery test','Initial message');"
-        ), capture=True).strip()
-
-        uuid.UUID(thread_id)
-
-        expected = json.loads(sql(DB, query=(
-            "SELECT coalesce(jsonb_agg(o.id), '[]'::jsonb) "
-            "FROM jsimplelist_private.support_email_outbox o "
-            "JOIN jsimplelist_private.support_messages m "
-            "ON m.id = o.message_id "
-            f"WHERE m.thread_id = '{thread_id}';"
-        ), capture=True).strip())
-
-        if not expected:
-            raise RuntimeError('Support email fixture was not queued')
-
-        barrier = Barrier(2)
-
-        def claim():
-            barrier.wait(timeout=10)
-
-            result = sql(DB, query=(
-                "SET ROLE service_role; "
-                "SELECT coalesce(jsonb_agg(j), '[]'::jsonb) "
-                "FROM jsimplelist.claim_support_email_jobs() j;"
-            ), capture=True)
-
-            return json.loads(result.strip())
-
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            first = pool.submit(claim)
-            second = pool.submit(claim)
-
-            results = [
-                first.result(timeout=30),
-                second.result(timeout=30),
-            ]
-
-        claimed = [
-            job['job_id']
-            for batch in results
-            for job in batch
-        ]
-
-        if len(claimed) != len(set(claimed)):
-            raise RuntimeError(
-                'Concurrent workers claimed duplicate email jobs'
-            )
-
-        if not set(expected).issubset(claimed):
-            raise RuntimeError(
-                'Concurrent workers failed to claim expected jobs'
-            )
-
-        for batch in results:
-            for job in batch:
-                job_id = str(uuid.UUID(job['job_id']))
-                token = str(uuid.UUID(job['delivery_token']))
-
-                result = sql(DB, query=(
-                    "SET ROLE service_role; "
-                    "SELECT jsimplelist.finish_support_email_job("
-                    f"'{job_id}','{token}',true);"
-                ), capture=True).strip()
-
-                if result != 't':
-                    raise RuntimeError(
-                        'Valid concurrent claim could not be completed'
-                    )
-
-        print('PASS: concurrent support email claims', flush=True)
-
-    finally:
-        sql(DB, query=(
-            "DELETE FROM auth.users "
-            f"WHERE id IN ('{owner}','{staff}');"
-        ))
 
 
 def test_concurrent_support_email_claims():
@@ -931,6 +835,15 @@ def main():
     migrations = sorted((ROOT/'supabase/migrations').glob('*.sql'))
     tests = sorted((ROOT/'supabase/tests').glob('*.sql'))
     if not migrations or not tests: raise RuntimeError('Migrations and SQL tests are required')
+    if sql(
+        'postgres',
+        query="SELECT EXISTS (SELECT FROM pg_roles WHERE rolname='analytics_reporter')",
+        capture=True,
+    ).strip() == 't':
+        raise RuntimeError(
+            'Reporting role already exists in the test cluster'
+        )
+
     sql('postgres', query=f'CREATE DATABASE {DB}')
     try:
         sql(DB, query=BOOTSTRAP)
@@ -954,5 +867,6 @@ def main():
         print('PASS: database migrations and regression tests')
     finally:
         sql('postgres', query=f'DROP DATABASE {DB}')
+        sql('postgres', query='DROP ROLE IF EXISTS analytics_reporter')
 
 if __name__ == '__main__': main()
