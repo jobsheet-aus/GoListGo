@@ -249,8 +249,77 @@ interface GoListGoDao {
         deleteItem(current.id)
     }
 
+    @Query(
+        "INSERT OR IGNORE INTO operation_sequence " +
+            "(id, lastSequence) VALUES (1, 0)"
+    )
+    suspend fun initialiseOperationSequence()
+
+    @Query(
+        "UPDATE operation_sequence " +
+            "SET lastSequence = lastSequence + 1 WHERE id = 1"
+    )
+    suspend fun incrementOperationSequence()
+
+    @Query(
+        "SELECT lastSequence FROM operation_sequence WHERE id = 1"
+    )
+    suspend fun loadOperationSequence(): Long
+
+    @Query(
+        """
+        SELECT
+            operationId,
+            accountId,
+            listId,
+            deliverySequence,
+            'ITEM' AS operationType,
+            'PENDING' AS state
+        FROM pending_item_operations
+        WHERE accountId = :accountId
+
+        UNION ALL
+
+        SELECT
+            operationId,
+            accountId,
+            listId,
+            deliverySequence,
+            'REORDER' AS operationType,
+            state
+        FROM pending_reorders
+        WHERE accountId = :accountId
+
+        ORDER BY deliverySequence
+        """
+    )
+    suspend fun loadOnlineOperationQueue(
+        accountId: String
+    ): List<OnlineOperationReference>
+
+    @Transaction
+    suspend fun allocateOperationSequence(): Long {
+        initialiseOperationSequence()
+        incrementOperationSequence()
+        return loadOperationSequence()
+    }
+
     @Insert
-    suspend fun insertPendingItemOperation(operation: PendingItemOperationEntity)
+    suspend fun insertSequencedItemOperation(
+        operation: PendingItemOperationEntity
+    )
+
+    @Transaction
+    suspend fun insertPendingItemOperation(
+        operation: PendingItemOperationEntity
+    ) {
+        insertSequencedItemOperation(
+            operation.copy(
+                deliverySequence =
+                    allocateOperationSequence()
+            )
+        )
+    }
 
     @Query("SELECT * FROM pending_item_operations WHERE accountId = :accountId ORDER BY sequence")
     suspend fun loadPendingItemOperations(accountId: String): List<PendingItemOperationEntity>
@@ -312,7 +381,21 @@ interface GoListGoDao {
     }
 
     @Insert
-    suspend fun insertPendingReorder(operation: PendingReorderEntity)
+    suspend fun insertSequencedReorder(
+        operation: PendingReorderEntity
+    )
+
+    @Transaction
+    suspend fun insertPendingReorder(
+        operation: PendingReorderEntity
+    ) {
+        insertSequencedReorder(
+            operation.copy(
+                deliverySequence =
+                    allocateOperationSequence()
+            )
+        )
+    }
 
     @Query(
         """

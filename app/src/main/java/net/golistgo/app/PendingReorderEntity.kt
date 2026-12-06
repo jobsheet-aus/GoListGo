@@ -4,6 +4,7 @@ import androidx.room3.Entity
 import androidx.room3.ForeignKey
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
+import androidx.room3.ColumnInfo
 
 /** A user move retained until server acknowledgement or deliberate resolution. */
 @Entity(
@@ -18,7 +19,8 @@ import androidx.room3.PrimaryKey
     ],
     indices = [
         Index("listId"),
-        Index(value = ["accountId", "listId", "createdAt"])
+        Index(value = ["accountId", "listId", "createdAt"]),
+        Index(value = ["accountId", "listId", "deliverySequence"])
     ]
 )
 data class PendingReorderEntity(
@@ -40,5 +42,7 @@ data class PendingReorderEntity(
     /** PENDING, RETRY or CONFLICT; updated by the durable reorder sender. */
     val state: String = "PENDING",
     val attemptCount: Int = 0,
-    val lastAttemptAt: Long? = null
+    val lastAttemptAt: Long? = null,
+    @ColumnInfo(defaultValue = "0")
+    val deliverySequence: Long = 0
 )

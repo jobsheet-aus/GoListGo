@@ -32,7 +32,8 @@ internal object DatabaseProvider {
                 MIGRATION_6_7,
                 MIGRATION_7_8,
                 MIGRATION_8_9,
-                MIGRATION_9_10
+                MIGRATION_9_10,
+                MIGRATION_10_11
             )
             .build()
 }
@@ -223,6 +224,95 @@ private val MIGRATION_9_10 = object : Migration(
             "CREATE UNIQUE INDEX " +
                 "index_pending_item_operations_operationId " +
                 "ON pending_item_operations(operationId)"
+        )
+    }
+}
+
+private val MIGRATION_10_11 = object : Migration(
+    10,
+    11
+) {
+    override suspend fun migrate(
+        connection: androidx.sqlite.SQLiteConnection
+    ) {
+        connection.execSQL(
+            "ALTER TABLE pending_item_operations " +
+                "ADD COLUMN deliverySequence INTEGER NOT NULL DEFAULT 0"
+        )
+
+        connection.execSQL(
+            "ALTER TABLE pending_reorders " +
+                "ADD COLUMN deliverySequence INTEGER NOT NULL DEFAULT 0"
+        )
+
+        connection.execSQL(
+            """
+            CREATE TABLE operation_sequence (
+                id INTEGER NOT NULL PRIMARY KEY,
+                lastSequence INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+
+        connection.execSQL(
+            """
+            UPDATE pending_item_operations
+            SET deliverySequence = sequence
+            """.trimIndent()
+        )
+
+        connection.execSQL(
+            """
+            UPDATE pending_reorders
+            SET deliverySequence =
+                (
+                    SELECT COALESCE(MAX(deliverySequence), 0)
+                    FROM pending_item_operations
+                ) +
+                (
+                    SELECT COUNT(*)
+                    FROM pending_reorders AS earlier
+                    WHERE earlier.createdAt < pending_reorders.createdAt
+                       OR (
+                           earlier.createdAt = pending_reorders.createdAt
+                           AND earlier.operationId <= pending_reorders.operationId
+                       )
+                )
+            """.trimIndent()
+        )
+
+        connection.execSQL(
+            """
+            INSERT INTO operation_sequence (
+                id,
+                lastSequence
+            )
+            VALUES (
+                1,
+                MAX(
+                    (
+                        SELECT COALESCE(MAX(deliverySequence), 0)
+                        FROM pending_item_operations
+                    ),
+                    (
+                        SELECT COALESCE(MAX(deliverySequence), 0)
+                        FROM pending_reorders
+                    )
+                )
+            )
+            """.trimIndent()
+        )
+
+        connection.execSQL(
+            "CREATE INDEX " +
+                "index_pending_item_operations_accountId_listId_deliverySequence " +
+                "ON pending_item_operations(accountId, listId, deliverySequence)"
+        )
+
+        connection.execSQL(
+            "CREATE INDEX " +
+                "index_pending_reorders_accountId_listId_deliverySequence " +
+                "ON pending_reorders(accountId, listId, deliverySequence)"
         )
     }
 }

@@ -21,7 +21,8 @@ import java.util.UUID
     indices = [
         Index("listId"),
         Index(value = ["operationId"], unique = true),
-        Index(value = ["accountId", "listId", "sequence"])
+        Index(value = ["accountId", "listId", "sequence"]),
+        Index(value = ["accountId", "listId", "deliverySequence"])
     ]
 )
 data class PendingItemOperationEntity(
@@ -38,7 +39,9 @@ data class PendingItemOperationEntity(
     val position: Int? = null,
     val createdAt: Long? = null,
     @ColumnInfo(defaultValue = "''")
-    val operationId: String = UUID.randomUUID().toString()
+    val operationId: String = UUID.randomUUID().toString(),
+    @ColumnInfo(defaultValue = "0")
+    val deliverySequence: Long = 0
 ) {
     fun changes(): ItemChanges = ItemChanges(
         description = description,
