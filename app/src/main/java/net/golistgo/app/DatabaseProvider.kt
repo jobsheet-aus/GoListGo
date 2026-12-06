@@ -31,7 +31,8 @@ internal object DatabaseProvider {
                 MIGRATION_5_6,
                 MIGRATION_6_7,
                 MIGRATION_7_8,
-                MIGRATION_8_9
+                MIGRATION_8_9,
+                MIGRATION_9_10
             )
             .build()
 }
@@ -188,6 +189,40 @@ private val MIGRATION_8_9 = object : Migration(8, 9) {
         connection.execSQL(
             "CREATE INDEX index_pending_item_operations_accountId_listId_sequence " +
                 "ON pending_item_operations(accountId, listId, sequence)"
+        )
+    }
+}
+
+private val MIGRATION_9_10 = object : Migration(
+    9,
+    10
+) {
+    override suspend fun migrate(
+        connection: androidx.sqlite.SQLiteConnection
+    ) {
+        connection.execSQL(
+            "ALTER TABLE pending_item_operations " +
+                "ADD COLUMN operationId TEXT NOT NULL DEFAULT ''"
+        )
+
+        connection.execSQL(
+            """
+            UPDATE pending_item_operations
+            SET operationId =
+                lower(hex(randomblob(4))) || '-' ||
+                lower(hex(randomblob(2))) || '-4' ||
+                substr(lower(hex(randomblob(2))), 2) || '-' ||
+                substr('89ab', (random() & 3) + 1, 1) ||
+                substr(lower(hex(randomblob(2))), 2) || '-' ||
+                lower(hex(randomblob(6)))
+            WHERE operationId = ''
+            """.trimIndent()
+        )
+
+        connection.execSQL(
+            "CREATE UNIQUE INDEX " +
+                "index_pending_item_operations_operationId " +
+                "ON pending_item_operations(operationId)"
         )
     }
 }

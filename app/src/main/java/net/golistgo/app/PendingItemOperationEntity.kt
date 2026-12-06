@@ -4,6 +4,8 @@ import androidx.room3.Entity
 import androidx.room3.ForeignKey
 import androidx.room3.Index
 import androidx.room3.PrimaryKey
+import androidx.room3.ColumnInfo
+import java.util.UUID
 
 /** Durable user intent, ordered by SQLite rather than the device clock. */
 @Entity(
@@ -18,6 +20,7 @@ import androidx.room3.PrimaryKey
     ],
     indices = [
         Index("listId"),
+        Index(value = ["operationId"], unique = true),
         Index(value = ["accountId", "listId", "sequence"])
     ]
 )
@@ -33,7 +36,9 @@ data class PendingItemOperationEntity(
     val quantity: Int? = null,
     val completed: Boolean? = null,
     val position: Int? = null,
-    val createdAt: Long? = null
+    val createdAt: Long? = null,
+    @ColumnInfo(defaultValue = "''")
+    val operationId: String = UUID.randomUUID().toString()
 ) {
     fun changes(): ItemChanges = ItemChanges(
         description = description,
