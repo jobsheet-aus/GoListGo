@@ -506,6 +506,36 @@ class ListSyncRepository(
         snapshot
     }
 
+
+    internal suspend fun applyItemOperation(
+        operation: PendingItemOperationEntity,
+        originClientId: String
+    ): ItemOperationOutcome {
+        requireSignedIn()
+
+        check(
+            client.auth.currentSessionOrNull()?.user?.id ==
+                operation.accountId
+        ) {
+            "Account changed before item delivery"
+        }
+
+        val result = client.postgrest.rpc(
+            function = "apply_online_item_operation",
+            parameters = buildJsonObject {
+                put("target_operation_id", operation.operationId)
+                put("target_account_id", operation.accountId)
+                put("target_list_id", operation.listId)
+                put("target_item_id", operation.itemId)
+                put("target_kind", operation.kind)
+                put("target_payload", itemOperationPayload(operation))
+                put("target_origin_client_id", originClientId)
+            }
+        ).decodeAs<ItemOperationResponse>()
+
+        return ItemOperationOutcome.fromStatus(result.status)
+    }
+
     private fun requireSignedIn() {
         check(client.auth.currentSessionOrNull() != null) {
             "Not signed in"
