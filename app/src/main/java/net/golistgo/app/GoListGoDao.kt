@@ -297,6 +297,26 @@ interface GoListGoDao {
         accountId: String
     ): List<OnlineOperationReference>
 
+    @Query(
+        "SELECT * FROM pending_item_operations " +
+            "WHERE accountId = :accountId " +
+            "AND operationId = :operationId LIMIT 1"
+    )
+    suspend fun loadPendingItemOperation(
+        accountId: String,
+        operationId: String
+    ): PendingItemOperationEntity?
+
+    @Query(
+        "SELECT * FROM pending_reorders " +
+            "WHERE accountId = :accountId " +
+            "AND operationId = :operationId LIMIT 1"
+    )
+    suspend fun loadPendingReorder(
+        accountId: String,
+        operationId: String
+    ): PendingReorderEntity?
+
     @Transaction
     suspend fun allocateOperationSequence(): Long {
         initialiseOperationSequence()

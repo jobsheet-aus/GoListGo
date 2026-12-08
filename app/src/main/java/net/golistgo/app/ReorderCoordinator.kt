@@ -2,7 +2,6 @@ package net.golistgo.app
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.withLock
 
 internal fun decodeReorderIds(json: String): List<String> {
     val array = org.json.JSONArray(json)
@@ -162,12 +161,12 @@ internal fun rebaseReorderTarget(
     return withoutMoved
 }
 
+
 /**
- * Serialises pending online reorder operations and
- * reconciles revision conflicts against server state.
+ * Delivers one persistent reorder operation.
  *
- * Pending operations remain persisted in Room until
- * acknowledged by the backend.
+ * Queue selection and synchronisation locking belong
+ * exclusively to OnlineSyncCoordinator.
  */
 internal class ReorderCoordinator(
     private val dao: GoListGoDao,
@@ -175,325 +174,206 @@ internal class ReorderCoordinator(
     private val authRepository: AuthRepository,
     private val clientInstanceId: String
 ) {
-    suspend fun drainPendingReorders(accountId: String) {
-        val listsToRefresh =
-            OnlineSyncBoundary.mutex.withLock {
-            val blockedLists =
-                dao.loadConflictReorderListIds(
+    suspend fun deliver(
+        queued: PendingReorderEntity,
+        accountAvailable: () -> Boolean
+    ): OperationDeliveryOutcome {
+        val accountId = queued.accountId
+
+        suspend fun available(): Boolean =
+            accountAvailable() &&
+                authRepository.currentUserId() == accountId &&
+                dao.loadListAccountState(
+                    queued.listId,
                     accountId
-                ).toMutableSet()
+                ) != null &&
+                accountAvailable()
 
-            val refreshCandidates =
-                mutableSetOf<String>()
+        suspend fun record(
+            state: String
+        ): OperationDeliveryOutcome {
+            if (!available()) {
+                return OperationDeliveryOutcome.RETRY
+            }
 
-            dao.loadSendableReorders(accountId)
-                .forEach { queued ->
-                    if (authRepository.currentUserId() != accountId) {
-                        return@withLock refreshCandidates
-                    }
-                    if (dao.loadListAccountState(queued.listId, accountId) == null) return@forEach
-                    if (
-                        dao.loadListItemOperations(
-                            accountId,
-                            queued.listId
-                        ).isNotEmpty()
-                    ) {
-                        blockedLists.add(queued.listId)
-                        return@forEach
-                    }
+            dao.recordReorderAttempt(
+                operationId = queued.operationId,
+                accountId = accountId,
+                state = state,
+                attemptAt = System.currentTimeMillis()
+            )
 
-                    if (queued.listId in blockedLists) {
-                        return@forEach
-                    }
-
-                    try {
-                        var expectedRevision =
-                            queued.expectedRevision
-
-                        if (expectedRevision == null) {
-                            val serverState =
-                                listSyncRepository
-                                    .getListOrderState(
-                                        queued.listId
-                                    )
-
-                            val serverOrder =
-                                serverState.items.map {
-                                    it.id
-                                }
-
-                            val baseOrder =
-                                decodeReorderIds(
-                                    queued.baseOrderJson
-                                )
-
-                            // There was no authoritative revision
-                            // bound when this operation was created.
-                            // If its base is already stale, we cannot
-                            // prove whether this same item was moved.
-                            if (serverOrder != baseOrder) {
-                                dao.recordReorderAttempt(
-                                    operationId =
-                                        queued.operationId,
-                                    accountId = accountId,
-                                    state = "CONFLICT",
-                                    attemptAt =
-                                        System.currentTimeMillis()
-                                )
-
-                                blockedLists.add(
-                                    queued.listId
-                                )
-
-                                return@forEach
-                            }
-
-                            expectedRevision =
-                                serverState.revision
-
-                            dao.bindReorderRevision(
-                                operationId =
-                                    queued.operationId,
-                                accountId = accountId,
-                                revision =
-                                    expectedRevision
-                            )
-                        }
-
-                        val targetOrder =
-                            decodeReorderIds(
-                                queued.targetOrderJson
-                            )
-
-                        if (authRepository.currentUserId() != accountId ||
-                            dao.loadListAccountState(queued.listId, accountId) == null) return@forEach
-                        val result =
-                            listSyncRepository
-                                .applyOnlineReorder(
-                                    listId =
-                                        queued.listId,
-                                    operationId =
-                                        queued.operationId,
-                                    expectedRevision =
-                                        expectedRevision,
-                                    targetOrder =
-                                        targetOrder,
-                                    movedItemId =
-                                        queued.movedItemId,
-                                    originClientId =
-                                        clientInstanceId
-                                )
-
-                        when (result.status) {
-                            "applied",
-                            "already_applied" -> {
-                                dao.deleteAcknowledgedReorder(
-                                    operationId =
-                                        queued.operationId,
-                                    accountId =
-                                        accountId
-                                )
-
-                                refreshCandidates.add(
-                                    queued.listId
-                                )
-                            }
-
-                            "conflict" -> {
-                                val conflictRevision =
-                                    result.revision
-
-                                val rebasedTarget =
-                                    if (
-                                        result.historyComplete &&
-                                        !result.sameItemMoved &&
-                                        conflictRevision != null &&
-                                        result.items.isNotEmpty()
-                                    ) {
-                                        rebaseReorderTarget(
-                                            queued =
-                                                queued,
-                                            remoteItems =
-                                                result.items
-                                        )
-                                    } else {
-                                        null
-                                    }
-
-                                val rebaseRevision =
-                                    conflictRevision
-
-                                if (
-                                    rebasedTarget == null ||
-                                    rebaseRevision == null
-                                ) {
-                                    dao.recordReorderAttempt(
-                                        operationId =
-                                            queued.operationId,
-                                        accountId =
-                                            accountId,
-                                        state = "CONFLICT",
-                                        attemptAt =
-                                            System.currentTimeMillis()
-                                    )
-
-                                    blockedLists.add(
-                                        queued.listId
-                                    )
-
-                                    return@forEach
-                                }
-
-                                // Persist the new revision and target
-                                // before retrying. A process death after
-                                // this point remains restart-safe.
-                                dao.rebasePendingReorder(
-                                    operationId =
-                                        queued.operationId,
-                                    accountId =
-                                        accountId,
-                                    revision =
-                                        rebaseRevision,
-                                    targetOrderJson =
-                                        encodeReorderIds(
-                                            rebasedTarget
-                                        )
-                                )
-
-                                if (authRepository.currentUserId() != accountId ||
-                                    dao.loadListAccountState(queued.listId, accountId) == null) return@forEach
-                                val retryResult =
-                                    listSyncRepository
-                                        .applyOnlineReorder(
-                                            listId =
-                                                queued.listId,
-                                            operationId =
-                                                queued.operationId,
-                                            expectedRevision =
-                                                rebaseRevision,
-                                            targetOrder =
-                                                rebasedTarget,
-                                            movedItemId =
-                                                queued.movedItemId,
-                                            originClientId =
-                                                clientInstanceId
-                                        )
-
-                                when (retryResult.status) {
-                                    "applied",
-                                    "already_applied" -> {
-                                        dao.deleteAcknowledgedReorder(
-                                            operationId =
-                                                queued.operationId,
-                                            accountId =
-                                                accountId
-                                        )
-
-                                        refreshCandidates.add(
-                                            queued.listId
-                                        )
-                                    }
-
-                                    else -> {
-                                        // A second conflict means the
-                                        // list changed again during the
-                                        // rebase window. Do not guess.
-                                        dao.recordReorderAttempt(
-                                            operationId =
-                                                queued.operationId,
-                                            accountId =
-                                                accountId,
-                                            state = "CONFLICT",
-                                            attemptAt =
-                                                System.currentTimeMillis()
-                                        )
-
-                                        blockedLists.add(
-                                            queued.listId
-                                        )
-                                    }
-                                }
-                            }
-
-                            else -> {
-                                dao.recordReorderAttempt(
-                                    operationId =
-                                        queued.operationId,
-                                    accountId =
-                                        accountId,
-                                    state = "RETRY",
-                                    attemptAt =
-                                        System.currentTimeMillis()
-                                )
-
-                                blockedLists.add(
-                                    queued.listId
-                                )
-                            }
-                        }
-                    } catch (
-                        exception: CancellationException
-                    ) {
-                        throw exception
-                    } catch (exception: Exception) {
-                        Log.e(
-                            "GoListGoSync",
-                            "Reorder send failed operation=${queued.operationId} list=${queued.listId}: ${exception::class.simpleName}"
-                        )
-
-                        dao.recordReorderAttempt(
-                            operationId =
-                                queued.operationId,
-                            accountId = accountId,
-                            state = "RETRY",
-                            attemptAt =
-                                System.currentTimeMillis()
-                        )
-
-                        blockedLists.add(
-                            queued.listId
-                        )
-                    }
-                }
-
-            refreshCandidates
+            return if (state == "CONFLICT") {
+                OperationDeliveryOutcome.CONFLICT
+            } else {
+                OperationDeliveryOutcome.RETRY
+            }
         }
 
-        // Refresh outside the shared synchronisation boundary.
-        // refreshList acquires that boundary itself.
+        suspend fun acknowledge(): OperationDeliveryOutcome {
+            if (!available()) {
+                return OperationDeliveryOutcome.RETRY
+            }
 
-            // A remote refresh may have been deliberately
-            // suppressed while an operation was unresolved.
-            // Once the list's outbox is clear, merge the
-            // authoritative server state.
-            listsToRefresh.forEach { listId ->
-                if (authRepository.currentUserId() != accountId) {
-                    return
+            dao.deleteAcknowledgedReorder(
+                operationId = queued.operationId,
+                accountId = accountId
+            )
+
+            return OperationDeliveryOutcome.ACKNOWLEDGED
+        }
+
+        suspend fun send(
+            revision: Long,
+            order: List<String>
+        ): ApplyOnlineReorderResult =
+            listSyncRepository.applyOnlineReorder(
+                listId = queued.listId,
+                operationId = queued.operationId,
+                expectedRevision = revision,
+                targetOrder = order,
+                movedItemId = queued.movedItemId,
+                originClientId = clientInstanceId
+            )
+
+        if (!available()) {
+            return OperationDeliveryOutcome.RETRY
+        }
+
+        if (queued.state == "CONFLICT") {
+            return OperationDeliveryOutcome.CONFLICT
+        }
+
+        try {
+            var revision = queued.expectedRevision
+
+            if (revision == null) {
+                val serverState =
+                    listSyncRepository.getListOrderState(
+                        queued.listId
+                    )
+
+                if (!available()) {
+                    return OperationDeliveryOutcome.RETRY
                 }
-                if (
-                    dao.loadListReorders(
-                        listId = listId,
-                        accountId = accountId
-                    ).isEmpty()
-                ) {
-                    try {
-                        listSyncRepository.refreshList(
-                            listId = listId,
-                            dao = dao,
-                            accountId = accountId
-                        )
-                    } catch (
-                        exception: CancellationException
+
+                val serverOrder =
+                    serverState.items.map { it.id }
+
+                val baseOrder =
+                    decodeReorderIds(queued.baseOrderJson)
+
+                // Without a previously bound revision,
+                // a changed base cannot be safely interpreted.
+                if (serverOrder != baseOrder) {
+                    return record("CONFLICT")
+                }
+
+                revision = serverState.revision
+
+                dao.bindReorderRevision(
+                    operationId = queued.operationId,
+                    accountId = accountId,
+                    revision = revision
+                )
+            }
+
+            if (!available()) {
+                return OperationDeliveryOutcome.RETRY
+            }
+
+            val result = send(
+                revision,
+                decodeReorderIds(queued.targetOrderJson)
+            )
+
+            if (!available()) {
+                return OperationDeliveryOutcome.RETRY
+            }
+
+            when (result.status) {
+                "applied", "already_applied" -> {
+                    return acknowledge()
+                }
+
+                "conflict" -> {
+                    val conflictRevision = result.revision
+
+                    val rebasedTarget =
+                        if (
+                            result.historyComplete &&
+                            !result.sameItemMoved &&
+                            conflictRevision != null &&
+                            result.items.isNotEmpty()
+                        ) {
+                            rebaseReorderTarget(
+                                queued,
+                                result.items
+                            )
+                        } else {
+                            null
+                        }
+
+                    if (
+                        rebasedTarget == null ||
+                        conflictRevision == null
                     ) {
-                        throw exception
-                    } catch (exception: Exception) {
-                        Log.w(
-                            "GoListGoSync",
-                            "Post-reorder refresh failed list=$listId",
-                            exception
-                        )
+                        return record("CONFLICT")
+                    }
+
+                    if (!available()) {
+                        return OperationDeliveryOutcome.RETRY
+                    }
+
+                    // Persist the revised request before
+                    // retrying the same operation identity.
+                    dao.rebasePendingReorder(
+                        operationId = queued.operationId,
+                        accountId = accountId,
+                        revision = conflictRevision,
+                        targetOrderJson =
+                            encodeReorderIds(rebasedTarget)
+                    )
+
+                    if (!available()) {
+                        return OperationDeliveryOutcome.RETRY
+                    }
+
+                    val retryResult = send(
+                        conflictRevision,
+                        rebasedTarget
+                    )
+
+                    if (!available()) {
+                        return OperationDeliveryOutcome.RETRY
+                    }
+
+                    return when (retryResult.status) {
+                        "applied", "already_applied" ->
+                            acknowledge()
+
+                        "conflict" ->
+                            record("CONFLICT")
+
+                        else ->
+                            record("RETRY")
                     }
                 }
+
+                else -> return record("RETRY")
             }
+
+        } catch (exception: CancellationException) {
+            throw exception
+
+        } catch (exception: Exception) {
+            Log.w(
+                "GoListGoSync",
+                "Reorder delivery failed: " +
+                    exception::class.simpleName
+            )
+
+            return record("RETRY")
+        }
     }
 }

@@ -5,18 +5,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Owns automatic delivery of durable online mutations.
- *
- * Requests are conflated: multiple local changes do not
- * create multiple independent network delivery workers.
- *
- * The caller owns the coroutine lifecycle. Room retains
- * all unacknowledged operations across cancellation,
- * process death and Activity recreation.
- */
 internal class OnlineSyncCoordinator(
     private val dao: GoListGoDao,
     private val itemSender: ItemOperationSender,
@@ -40,11 +31,98 @@ internal class OnlineSyncCoordinator(
         }
     }
 
+    /**
+     * Queue selection and delivery share the same boundary
+     * as authoritative snapshot retrieval.
+     *
+     * Individual senders do not acquire this mutex.
+     */
+    private suspend fun deliverPending(
+        accountId: String
+    ): QueueDeliveryResult =
+        OnlineSyncBoundary.mutex.withLock {
+            if (!accountAvailable(accountId)) {
+                return@withLock QueueDeliveryResult(
+                    emptySet(),
+                    false
+                )
+            }
+
+            deliverOnlineQueue(
+                accountId = accountId,
+                operations =
+                    dao.loadOnlineOperationQueue(accountId),
+                accountAvailable = {
+                    accountAvailable(accountId)
+                },
+                deliver = { reference ->
+                    deliverReference(reference)
+                }
+            )
+        }
+
+    private suspend fun deliverReference(
+        reference: OnlineOperationReference
+    ): OperationDeliveryOutcome {
+        val accountId = reference.accountId
+
+        if (!accountAvailable(accountId)) {
+            return OperationDeliveryOutcome.RETRY
+        }
+
+        try {
+            return when (reference.operationType) {
+                "ITEM" -> {
+                    val operation =
+                        dao.loadPendingItemOperation(
+                            accountId,
+                            reference.operationId
+                        ) ?: return OperationDeliveryOutcome.RETRY
+
+                    check(operation.listId == reference.listId)
+
+                    itemSender.deliver(operation)
+                }
+
+                "REORDER" -> {
+                    val operation =
+                        dao.loadPendingReorder(
+                            accountId,
+                            reference.operationId
+                        ) ?: return OperationDeliveryOutcome.RETRY
+
+                    check(operation.listId == reference.listId)
+
+                    reorderCoordinator.deliver(operation) {
+                        accountAvailable(accountId)
+                    }
+                }
+
+                else -> error("Unknown online operation type")
+            }
+
+        } catch (exception: CancellationException) {
+            throw exception
+
+        } catch (exception: Exception) {
+            Log.w(
+                "GoListGoSync",
+                "Operation delivery failed " +
+                    "list=${reference.listId} " +
+                    "type=${reference.operationType}",
+                exception
+            )
+
+            return OperationDeliveryOutcome.RETRY
+        }
+    }
+
     suspend fun run(
         accountId: String,
         publishChanges: suspend () -> Unit
     ) {
         var retryDelay = INITIAL_RETRY_DELAY
+        var publicationPending = false
 
         val refreshCandidates = mutableSetOf<String>()
 
@@ -53,39 +131,18 @@ internal class OnlineSyncCoordinator(
             accountAvailable(accountId)
         ) {
             var retryRequired = false
-            var changed = false
 
             try {
-                val acknowledgedLists =
-                    itemSender.drainPendingOperations(accountId)
+                val delivery = deliverPending(accountId)
 
-                refreshCandidates.addAll(acknowledgedLists)
+                refreshCandidates.addAll(
+                    delivery.acknowledgedLists
+                )
 
-                if (!accountAvailable(accountId)) {
-                    return
-                }
+                retryRequired = delivery.retryRequired
 
-                val blockedReorderLists =
-                    dao.loadConflictReorderListIds(accountId)
-                        .toSet()
-
-                val sendableReorders =
-                    dao.loadSendableReorders(accountId)
-                        .filterNot {
-                            it.listId in blockedReorderLists
-                        }
-
-                if (sendableReorders.isNotEmpty()) {
-                    reorderCoordinator.drainPendingReorders(
-                        accountId
-                    )
-
-                    changed = true
-                }
-
-                if (!accountAvailable(accountId)) {
-                    return
-                }
+                // Refresh outside the delivery lock.
+                // refreshList acquires the same boundary itself.
 
                 for (listId in refreshCandidates.toList()) {
                     if (!accountAvailable(accountId)) {
@@ -99,7 +156,7 @@ internal class OnlineSyncCoordinator(
                         ) == null
                     ) {
                         refreshCandidates.remove(listId)
-                        changed = true
+                        publicationPending = true
                         continue
                     }
 
@@ -111,7 +168,7 @@ internal class OnlineSyncCoordinator(
                         )
 
                         refreshCandidates.remove(listId)
-                        changed = true
+                        publicationPending = true
 
                     } catch (exception: CancellationException) {
                         throw exception
@@ -129,30 +186,17 @@ internal class OnlineSyncCoordinator(
                 }
 
                 if (
-                    changed &&
+                    publicationPending &&
                     accountAvailable(accountId)
                 ) {
                     publishChanges()
+                    publicationPending = false
                 }
-
-                val remainingItems =
-                    dao.loadPendingItemOperations(accountId)
-
-                val conflicts =
-                    dao.loadConflictReorderListIds(accountId)
-                        .toSet()
-
-                val remainingReorders =
-                    dao.loadSendableReorders(accountId)
-                        .any {
-                            it.listId !in conflicts
-                        }
 
                 retryRequired =
                     retryRequired ||
-                    remainingItems.isNotEmpty() ||
-                    remainingReorders ||
-                    refreshCandidates.isNotEmpty()
+                    refreshCandidates.isNotEmpty() ||
+                    publicationPending
 
             } catch (exception: CancellationException) {
                 throw exception
