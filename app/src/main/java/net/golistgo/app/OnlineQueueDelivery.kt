@@ -71,3 +71,21 @@ internal suspend fun deliverOnlineQueue(
         retryRequired = retryRequired
     )
 }
+
+/**
+ * Only a definitively rejected reorder at the head of
+ * its list's outstanding queue is eligible for removal.
+ */
+internal fun recoverableReorderConflicts(
+    accountId: String,
+    operations: List<OnlineOperationReference>
+): List<OnlineOperationReference> {
+    return operations
+        .filter { it.accountId == accountId }
+        .sortedBy { it.deliverySequence }
+        .distinctBy { it.listId }
+        .filter {
+            it.operationType == "REORDER" &&
+                it.state == "CONFLICT"
+        }
+}

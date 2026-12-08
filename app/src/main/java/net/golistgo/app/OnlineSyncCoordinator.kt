@@ -117,8 +117,54 @@ internal class OnlineSyncCoordinator(
         }
     }
 
+    private suspend fun recoverRejectedReorders(
+        accountId: String
+    ): Set<String> =
+        OnlineSyncBoundary.mutex.withLock {
+            val recoveredLists = mutableSetOf<String>()
+
+            if (!accountAvailable(accountId)) {
+                return@withLock recoveredLists
+            }
+
+            val recoverable =
+                recoverableReorderConflicts(
+                    accountId,
+                    dao.loadOnlineOperationQueue(accountId)
+                )
+
+            for (operation in recoverable) {
+                if (!accountAvailable(accountId)) break
+
+                if (
+                    dao.loadListAccountState(
+                        operation.listId,
+                        accountId
+                    ) == null
+                ) {
+                    continue
+                }
+
+                if (!accountAvailable(accountId)) break
+
+                val removed =
+                    dao.discardConflictedReorder(
+                        accountId = accountId,
+                        listId = operation.listId,
+                        operationId = operation.operationId
+                    )
+
+                if (removed > 0) {
+                    recoveredLists.add(operation.listId)
+                }
+            }
+
+            recoveredLists.toSet()
+        }
+
     suspend fun run(
         accountId: String,
+        onReorderRejected: () -> Unit,
         publishChanges: suspend () -> Unit
     ) {
         var retryDelay = INITIAL_RETRY_DELAY
@@ -140,6 +186,18 @@ internal class OnlineSyncCoordinator(
                 )
 
                 retryRequired = delivery.retryRequired
+
+                val recoveredLists =
+                    recoverRejectedReorders(accountId)
+
+                if (recoveredLists.isNotEmpty()) {
+                    refreshCandidates.addAll(recoveredLists)
+
+                    if (accountAvailable(accountId)) {
+                        request(accountId)
+                        onReorderRejected()
+                    }
+                }
 
                 // Refresh outside the delivery lock.
                 // refreshList acquires the same boundary itself.

@@ -454,6 +454,22 @@ interface GoListGoDao {
 
     @Query(
         """
+        DELETE FROM pending_reorders
+        WHERE accountId = :accountId
+          AND listId = :listId
+          AND operationId = :operationId
+          AND state = 'CONFLICT'
+        """
+    )
+    suspend fun discardConflictedReorder(
+        accountId: String,
+        listId: String,
+        operationId: String
+    ): Int
+
+
+    @Query(
+        """
         UPDATE pending_reorders
         SET expectedRevision = :revision,
             targetOrderJson = :targetOrderJson,

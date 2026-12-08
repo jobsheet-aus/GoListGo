@@ -1148,7 +1148,21 @@ private fun GoListGoApp(
         val accountId =
             authState.userId ?: return@LaunchedEffect
 
-        onlineSyncCoordinator.run(accountId) {
+        onlineSyncCoordinator.run(
+            accountId = accountId,
+            onReorderRejected = {
+                if (
+                    authRepository.currentUserId() ==
+                    accountId
+                ) {
+                    Toast.makeText(
+                        context,
+                        "List order changed elsewhere. Please try again",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        ) {
             rebuildVisibleLists(
                 accountId,
                 store.loadLastActiveListId()
