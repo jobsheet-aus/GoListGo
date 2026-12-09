@@ -43,11 +43,6 @@ internal class ItemOperationSender(
             return OperationDeliveryOutcome.RETRY
         }
 
-        dao.acknowledgeItemOperation(
-            accountId = accountId,
-            sequence = operation.sequence
-        )
-
         return acknowledgedItemDeliveryOutcome(
             operation,
             outcome

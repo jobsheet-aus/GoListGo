@@ -168,7 +168,11 @@ internal class RealtimeCoordinator(
                                 .executor.state.value
 
                         val refreshedList = dao.loadList(listId)
-                        val refreshedItems = dao.loadItems(listId)
+                        val refreshedItems =
+                            dao.loadEffectiveItems(
+                                listId,
+                                accountId
+                            )
                         if (authRepository.currentUserId() != accountId ||
                             dao.loadListAccountState(listId, accountId) == null) return@collect
                         if (refreshedList != null) {

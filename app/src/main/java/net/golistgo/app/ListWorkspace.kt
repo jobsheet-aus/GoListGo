@@ -88,7 +88,10 @@ internal class ListWorkspace(
         return LoadedLists(
             lists = loadedLists,
             items = loadedLists.associate { list ->
-                list.id to dao.loadItems(list.id)
+                list.id to dao.loadEffectiveItems(
+                    list.id,
+                    accountId
+                )
             }
         )
     }

@@ -212,6 +212,69 @@ interface GoListGoDao {
     )
     suspend fun loadAllItems(listId: String): List<ItemEntity>
 
+    /**
+     * Online item contents consist of a verified server
+     * snapshot plus this account's outstanding intent.
+     *
+     * Legacy unverified cached rows must not be exposed.
+     */
+    @Transaction
+    suspend fun loadEffectiveItems(
+        listId: String,
+        accountId: String?
+    ): List<ItemEntity> {
+        val list = loadList(listId)
+            ?: return emptyList()
+
+        if (list.onlineState == "LOCAL") {
+            return loadItems(listId)
+        }
+
+        if (accountId == null) {
+            return emptyList()
+        }
+
+        if (loadSnapshotVerification(listId, accountId) != true) {
+            return emptyList()
+        }
+
+        return reconcileOnlineItems(
+            listId = listId,
+            accountId = accountId,
+            remoteItems = loadAllItems(listId),
+            pendingOperations = loadListItemOperations(
+                accountId,
+                listId
+            ),
+            pendingReorders = loadListReorders(
+                listId,
+                accountId
+            )
+        ).filter { it.deletedAt == null }
+    }
+
+    @Transaction
+    suspend fun loadEffectiveItem(
+        listId: String,
+        accountId: String?,
+        itemId: String
+    ): ItemEntity? =
+        loadEffectiveItems(
+            listId,
+            accountId
+        ).firstOrNull { it.id == itemId }
+
+    suspend fun requireVerifiedSnapshot(
+        listId: String,
+        accountId: String
+    ) {
+        check(
+            loadSnapshotVerification(listId, accountId) == true
+        ) {
+            "List contents require synchronisation"
+        }
+    }
+
     @Insert
     suspend fun insertList(list: ListEntity)
 
@@ -384,15 +447,52 @@ interface GoListGoDao {
     @Query("SELECT * FROM pending_item_operations WHERE accountId = :accountId AND listId = :listId ORDER BY sequence")
     suspend fun loadListItemOperations(accountId: String, listId: String): List<PendingItemOperationEntity>
 
-    @Query("DELETE FROM pending_item_operations WHERE sequence = :sequence AND accountId = :accountId")
-    suspend fun acknowledgeItemOperation(accountId: String, sequence: Long)
+
+    @Query(
+        """
+        DELETE FROM pending_item_operations
+        WHERE accountId = :accountId
+          AND listId = :listId
+          AND operationId = :operationId
+        """
+    )
+    suspend fun deleteAcknowledgedItemByIdentity(
+        accountId: String,
+        listId: String,
+        operationId: String
+    )
+
+    @Query(
+        """
+        DELETE FROM pending_reorders
+        WHERE accountId = :accountId
+          AND listId = :listId
+          AND operationId = :operationId
+        """
+    )
+    suspend fun deleteAcknowledgedReorderByIdentity(
+        accountId: String,
+        listId: String,
+        operationId: String
+    )
 
     /** The local item and its pending operation commit together or not at all. */
     @Transaction
     suspend fun saveOnlineItemAddition(accountId: String, item: ItemEntity) {
         check(loadListAccountState(item.listId, accountId) != null) { "List access withdrawn" }
         require(item.deletedAt == null)
-        insertItem(item)
+        requireVerifiedSnapshot(item.listId, accountId)
+
+        check(
+            loadEffectiveItem(
+                item.listId,
+                accountId,
+                item.id
+            ) == null
+        ) {
+            "Item already exists"
+        }
+
         insertPendingItemOperation(PendingItemOperationEntity.addition(accountId, item))
     }
 
@@ -408,11 +508,17 @@ interface GoListGoDao {
             java.util.UUID.randomUUID().toString()
     ): ItemEntity? {
         check(loadListAccountState(listId, accountId) != null) { "List access withdrawn" }
-        val current = loadItem(listId, itemId) ?: return null
+        requireVerifiedSnapshot(listId, accountId)
+
+        val current =
+            loadEffectiveItem(
+                listId,
+                accountId,
+                itemId
+            ) ?: return null
         if (current.deletedAt != null) return null
         if (changes.isEmpty()) return current
         val updated = changes.applyTo(current, updatedAt, accountId)
-        updateItem(updated)
         insertPendingItemOperation(
             PendingItemOperationEntity
                 .modification(accountId, updated, changes)
@@ -429,14 +535,20 @@ interface GoListGoDao {
         updatedAt: Long
     ): Boolean {
         check(loadListAccountState(listId, accountId) != null) { "List access withdrawn" }
-        val current = loadItem(listId, itemId) ?: return false
+        requireVerifiedSnapshot(listId, accountId)
+
+        val current =
+            loadEffectiveItem(
+                listId,
+                accountId,
+                itemId
+            ) ?: return false
         if (current.deletedAt != null) return false
         val deleted = current.copy(
             deletedAt = updatedAt,
             updatedAt = updatedAt,
             updatedByUserId = accountId
         )
-        updateItem(deleted)
         insertPendingItemOperation(PendingItemOperationEntity.deletion(accountId, deleted))
         return true
     }
@@ -493,20 +605,6 @@ interface GoListGoDao {
         accountId: String
     ): List<String>
 
-    @Query(
-        """
-        DELETE FROM pending_reorders
-        WHERE accountId = :accountId
-          AND listId = :listId
-          AND operationId = :operationId
-          AND state = 'CONFLICT'
-        """
-    )
-    suspend fun discardConflictedReorder(
-        accountId: String,
-        listId: String,
-        operationId: String
-    ): Int
 
 
     @Query(
@@ -558,17 +656,6 @@ interface GoListGoDao {
         attemptAt: Long
     )
 
-    @Query(
-        """
-        DELETE FROM pending_reorders
-        WHERE operationId = :operationId
-          AND accountId = :accountId
-        """
-    )
-    suspend fun deleteAcknowledgedReorder(
-        operationId: String,
-        accountId: String
-    )
 
     /** Commit ownership only while the original local contents are still intact. */
     @Transaction
@@ -588,6 +675,14 @@ interface GoListGoDao {
         if (verifiedItems.isNotEmpty()) updateItems(verifiedItems)
         updateList(online)
         upsertListAccount(online.id, accountId, "ONLINE_OWNER")
+
+        check(
+            markSnapshotVerified(
+                online.id,
+                accountId
+            ) == 1
+        )
+
         return online
     }
 
@@ -615,11 +710,19 @@ interface GoListGoDao {
             }
         }
 
+        if (accountId != null) {
+            requireVerifiedSnapshot(listId, accountId)
+        }
+
+        val effectiveById =
+            loadEffectiveItems(listId, accountId)
+                .associateBy { it.id }
+
         val changed = mutableListOf<BulkCompletionChange>()
 
         for (itemId in itemIds.distinct()) {
             val current =
-                loadItem(listId, itemId) ?: continue
+                effectiveById[itemId] ?: continue
 
             if (
                 current.deletedAt != null ||
@@ -693,6 +796,12 @@ interface GoListGoDao {
             "List access withdrawn"
         }
 
+        requireVerifiedSnapshot(listId, accountId)
+
+        val effectiveById =
+            loadEffectiveItems(listId, accountId)
+                .associateBy { it.id }
+
         var queued = 0
 
         val outstandingByItem =
@@ -706,7 +815,7 @@ interface GoListGoDao {
             require(originalOperationId.isNotBlank())
 
             val current =
-                loadItem(listId, receipt.itemId)
+                effectiveById[receipt.itemId]
                     ?: continue
 
             if (current.deletedAt != null) {
@@ -738,21 +847,6 @@ interface GoListGoDao {
                 )
 
             insertPendingItemOperation(operation)
-
-            if (
-                current.completed !=
-                    receipt.previousCompleted
-            ) {
-                updateItem(
-                    ItemChanges(
-                        completed = receipt.previousCompleted
-                    ).applyTo(
-                        current,
-                        updatedAt,
-                        accountId
-                    )
-                )
-            }
 
             queued++
         }
@@ -819,9 +913,15 @@ interface GoListGoDao {
             "List access withdrawn"
         }
 
+        requireVerifiedSnapshot(
+            operation.listId,
+            operation.accountId
+        )
+
         val moved = checkNotNull(
-            loadItem(
+            loadEffectiveItem(
                 operation.listId,
+                operation.accountId,
                 operation.movedItemId
             )
         ) {
@@ -835,13 +935,6 @@ interface GoListGoDao {
             "Moved item changed during reorder"
         }
 
-        applyItemPositions(
-            operation.listId,
-            positions,
-            operation.createdAt,
-            operation.accountId
-        )
-
         insertPendingReorder(operation)
     }
 
@@ -852,14 +945,16 @@ interface GoListGoDao {
     suspend fun deleteItem(itemId: String)
 
     /**
-     * Commit authoritative shared state with pending local
-     * intent replayed in the same Room transaction.
+     * Commit authoritative shared state independently
+     * of account-specific pending operations.
      */
     @Transaction
     suspend fun mergeRemoteItems(
         listId: String,
         accountId: String,
-        remoteItems: List<ItemEntity>
+        remoteItems: List<ItemEntity>,
+        acknowledgedOperations:
+            List<OnlineOperationReference> = emptyList()
     ) {
         check(
             loadListAccountState(listId, accountId) != null
@@ -867,40 +962,43 @@ interface GoListGoDao {
             "List access withdrawn"
         }
 
-        val localItems = loadAllItems(listId)
-        val localById = localItems.associateBy { it.id }
+        require(
+            acknowledgedOperations.all {
+                it.accountId == accountId &&
+                    it.listId == listId &&
+                    it.operationType in setOf("ITEM", "REORDER")
+            }
+        ) {
+            "Acknowledgement belongs to another account or list"
+        }
 
-        val pendingOperations =
-            loadListItemOperations(accountId, listId)
+        require(remoteItems.all { it.listId == listId }) {
+            "Remote snapshot contains unrelated items"
+        }
 
-        val effective = reconcileOnlineItems(
-            listId = listId,
-            accountId = accountId,
-            remoteItems = remoteItems,
-            pendingOperations = pendingOperations,
-            pendingReorders = loadListReorders(
-                listId,
-                accountId
-            )
-        )
+        val remoteById =
+            remoteItems.associateBy { it.id }
 
-        val effectiveIds =
-            effective.map { it.id }.toSet()
+        require(remoteById.size == remoteItems.size) {
+            "Remote snapshot contains duplicate items"
+        }
 
-        // A complete server snapshot is authoritative.
-        // Pending additions are already included above.
-        for (local in localItems) {
-            if (local.id !in effectiveIds) {
-                deleteItem(local.id)
+        val cachedItems = loadAllItems(listId)
+        val cachedById =
+            cachedItems.associateBy { it.id }
+
+        for (cached in cachedItems) {
+            if (cached.id !in remoteById) {
+                deleteItem(cached.id)
             }
         }
 
-        val additions = effective.filter {
-            it.id !in localById
+        val additions = remoteItems.filter {
+            it.id !in cachedById
         }
 
-        val modifications = effective.filter {
-            val previous = localById[it.id]
+        val modifications = remoteItems.filter {
+            val previous = cachedById[it.id]
             previous != null && previous != it
         }
 
@@ -910,6 +1008,38 @@ interface GoListGoDao {
 
         if (modifications.isNotEmpty()) {
             updateItems(modifications)
+        }
+
+        check(
+            markSnapshotVerified(
+                listId,
+                accountId
+            ) == 1
+        ) {
+            "Could not verify authoritative snapshot"
+        }
+
+        // Snapshot persistence and acknowledgement
+        // removal must commit together.
+        for (
+            operation in acknowledgedOperations
+                .distinctBy { it.operationId }
+        ) {
+            when (operation.operationType) {
+                "ITEM" ->
+                    deleteAcknowledgedItemByIdentity(
+                        accountId = accountId,
+                        listId = listId,
+                        operationId = operation.operationId
+                    )
+
+                "REORDER" ->
+                    deleteAcknowledgedReorderByIdentity(
+                        accountId = accountId,
+                        listId = listId,
+                        operationId = operation.operationId
+                    )
+            }
         }
     }
 

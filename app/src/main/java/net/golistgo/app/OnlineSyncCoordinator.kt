@@ -48,7 +48,10 @@ internal class OnlineSyncCoordinator(
                 )
             }
 
-            deliverOnlineQueue(
+            val acknowledged =
+                mutableListOf<OnlineOperationReference>()
+
+            val delivery = deliverOnlineQueue(
                 accountId = accountId,
                 operations =
                     dao.loadOnlineOperationQueue(accountId),
@@ -56,8 +59,92 @@ internal class OnlineSyncCoordinator(
                     accountAvailable(accountId)
                 },
                 deliver = { reference ->
-                    deliverReference(reference)
+                    val outcome =
+                        deliverReference(reference)
+
+                    if (
+                        outcome ==
+                            OperationDeliveryOutcome.ACKNOWLEDGED ||
+                        outcome ==
+                            OperationDeliveryOutcome.UNDO_REJECTED
+                    ) {
+                        acknowledged.add(reference)
+                    }
+
+                    outcome
                 }
+            )
+
+            val reconciledLists = mutableSetOf<String>()
+            val rejectedUndoLists = mutableSetOf<String>()
+
+            var retryRequired = delivery.retryRequired
+
+            for (
+                (listId, operations) in
+                    acknowledged.groupBy { it.listId }
+            ) {
+                if (!accountAvailable(accountId)) {
+                    retryRequired = true
+                    break
+                }
+
+                try {
+                    if (
+                        dao.loadListAccountState(
+                            listId,
+                            accountId
+                        ) == null
+                    ) {
+                        // Access withdrawal independently
+                        // removes this account's queue.
+                        reconciledLists.add(listId)
+                        continue
+                    }
+
+                    val snapshot =
+                        listSyncRepository
+                            .refreshListWithinBoundary(
+                                listId = listId,
+                                dao = dao,
+                                accountId = accountId,
+                                acknowledgedOperations =
+                                    operations
+                            )
+
+                    reconciledLists.add(listId)
+
+                    if (
+                        snapshot.state == "active" &&
+                        listId in delivery.rejectedUndoLists
+                    ) {
+                        rejectedUndoLists.add(listId)
+                    }
+
+                } catch (
+                    exception: CancellationException
+                ) {
+                    throw exception
+
+                } catch (exception: Exception) {
+                    // Keep acknowledged operations durable
+                    // until reconciliation can commit.
+                    // Server idempotency permits safe retry.
+                    retryRequired = true
+
+                    Log.w(
+                        "GoListGoSync",
+                        "Acknowledgement reconciliation failed " +
+                            "list=$listId",
+                        exception
+                    )
+                }
+            }
+
+            QueueDeliveryResult(
+                acknowledgedLists = reconciledLists,
+                retryRequired = retryRequired,
+                rejectedUndoLists = rejectedUndoLists
             )
         }
 
@@ -147,16 +234,15 @@ internal class OnlineSyncCoordinator(
 
                 if (!accountAvailable(accountId)) break
 
-                val removed =
-                    dao.discardConflictedReorder(
-                        accountId = accountId,
-                        listId = operation.listId,
-                        operationId = operation.operationId
-                    )
+                listSyncRepository.refreshListWithinBoundary(
+                    listId = operation.listId,
+                    dao = dao,
+                    accountId = accountId,
+                    acknowledgedOperations =
+                        listOf(operation)
+                )
 
-                if (removed > 0) {
-                    recoveredLists.add(operation.listId)
-                }
+                recoveredLists.add(operation.listId)
             }
 
             recoveredLists.toSet()
@@ -171,8 +257,6 @@ internal class OnlineSyncCoordinator(
         var retryDelay = INITIAL_RETRY_DELAY
         var publicationPending = false
 
-        val refreshCandidates = mutableSetOf<String>()
-        val rejectedUndoLists = mutableSetOf<String>()
         var undoWarningPending = false
 
         while (
@@ -184,13 +268,17 @@ internal class OnlineSyncCoordinator(
             try {
                 val delivery = deliverPending(accountId)
 
-                refreshCandidates.addAll(
-                    delivery.acknowledgedLists
-                )
+                if (
+                    delivery.acknowledgedLists.isNotEmpty()
+                ) {
+                    publicationPending = true
+                }
 
-                rejectedUndoLists.addAll(
-                    delivery.rejectedUndoLists
-                )
+                if (
+                    delivery.rejectedUndoLists.isNotEmpty()
+                ) {
+                    undoWarningPending = true
+                }
 
                 retryRequired = delivery.retryRequired
 
@@ -198,67 +286,11 @@ internal class OnlineSyncCoordinator(
                     recoverRejectedReorders(accountId)
 
                 if (recoveredLists.isNotEmpty()) {
-                    refreshCandidates.addAll(recoveredLists)
+                    publicationPending = true
 
                     if (accountAvailable(accountId)) {
                         request(accountId)
                         onReorderRejected()
-                    }
-                }
-
-                // Refresh outside the delivery lock.
-                // refreshList acquires the same boundary itself.
-
-                for (listId in refreshCandidates.toList()) {
-                    if (!accountAvailable(accountId)) {
-                        return
-                    }
-
-                    if (
-                        dao.loadListAccountState(
-                            listId,
-                            accountId
-                        ) == null
-                    ) {
-                        refreshCandidates.remove(listId)
-                        rejectedUndoLists.remove(listId)
-                        publicationPending = true
-                        continue
-                    }
-
-                    try {
-                        listSyncRepository.refreshList(
-                            listId = listId,
-                            dao = dao,
-                            accountId = accountId
-                        )
-
-                        refreshCandidates.remove(listId)
-
-                        if (
-                            rejectedUndoLists.remove(listId) &&
-                            dao.loadListAccountState(
-                                listId,
-                                accountId
-                            ) != null
-                        ) {
-                            undoWarningPending = true
-                        }
-
-                        publicationPending = true
-
-                    } catch (exception: CancellationException) {
-                        throw exception
-
-                    } catch (exception: Exception) {
-                        retryRequired = true
-
-                        Log.w(
-                            "GoListGoSync",
-                            "Post-delivery refresh failed " +
-                                "list=$listId",
-                            exception
-                        )
                     }
                 }
 
@@ -280,7 +312,6 @@ internal class OnlineSyncCoordinator(
 
                 retryRequired =
                     retryRequired ||
-                    refreshCandidates.isNotEmpty() ||
                     publicationPending
 
             } catch (exception: CancellationException) {

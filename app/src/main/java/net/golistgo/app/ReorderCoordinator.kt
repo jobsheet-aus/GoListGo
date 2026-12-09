@@ -215,11 +215,6 @@ internal class ReorderCoordinator(
                 return OperationDeliveryOutcome.RETRY
             }
 
-            dao.deleteAcknowledgedReorder(
-                operationId = queued.operationId,
-                accountId = accountId
-            )
-
             return OperationDeliveryOutcome.ACKNOWLEDGED
         }
 

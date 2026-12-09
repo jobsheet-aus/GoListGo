@@ -887,4 +887,329 @@ class ItemReconciliationTest {
             )
         )
     }
+
+    private fun accountView(
+        account: String,
+        snapshot: List<ItemEntity>,
+        operations: List<PendingItemOperationEntity>,
+        reorders: List<PendingReorderEntity> = emptyList()
+    ): List<ItemEntity> =
+        reconcileOnlineItems(
+            listId = listId,
+            accountId = account,
+            remoteItems = snapshot,
+            pendingOperations = operations,
+            pendingReorders = reorders
+        ).filter { it.deletedAt == null }
+
+    @Test
+    fun switchingAccountsIsolatesOfflineAddition() {
+        val snapshot = listOf(remote)
+        val addition =
+            PendingItemOperationEntity.addition(
+                accountId,
+                bread
+            )
+
+        val operations = listOf(addition)
+
+        val owner = accountView(
+            accountId, snapshot, operations
+        )
+
+        val other = accountView(
+            "another-account", snapshot, operations
+        )
+
+        assertEquals(
+            setOf("milk", "bread"),
+            owner.map { it.id }.toSet()
+        )
+
+        assertEquals(snapshot, other)
+
+        assertEquals(
+            owner,
+            accountView(accountId, snapshot, operations)
+        )
+    }
+
+    @Test
+    fun accountsHaveIndependentPendingFieldChanges() {
+        val snapshot = listOf(remote)
+
+        val ownerEdit = modification(
+            ItemChanges(description = "Owner draft"),
+            sequence = 1
+        )
+
+        val memberEdit = modification(
+            ItemChanges(
+                quantityChanged = true,
+                quantity = 12
+            ),
+            sequence = 2
+        ).copy(accountId = "member")
+
+        val operations = listOf(ownerEdit, memberEdit)
+
+        val owner = accountView(
+            accountId, snapshot, operations
+        ).single()
+
+        val member = accountView(
+            "member", snapshot, operations
+        ).single()
+
+        assertEquals("Owner draft", owner.description)
+        assertEquals(remote.quantity, owner.quantity)
+
+        assertEquals(remote.description, member.description)
+        assertEquals(12, member.quantity)
+
+        assertEquals(
+            snapshot,
+            accountView("third-account", snapshot, operations)
+        )
+    }
+
+    @Test
+    fun pendingDeletionDoesNotHideItemFromAnotherAccount() {
+        val snapshot = listOf(remote)
+
+        val operations = listOf(
+            PendingItemOperationEntity.deletion(
+                accountId,
+                remote.copy(updatedAt = 300)
+            )
+        )
+
+        assertTrue(
+            accountView(
+                accountId, snapshot, operations
+            ).isEmpty()
+        )
+
+        assertEquals(
+            snapshot,
+            accountView(
+                "another-account", snapshot, operations
+            )
+        )
+    }
+
+    @Test
+    fun switchingAccountsDoesNotSharePendingReorder() {
+        val snapshot = listOf(remote, bread, cheese)
+        val reorders = listOf(move())
+
+        val owner = accountView(
+            accountId, snapshot, emptyList(), reorders
+        )
+
+        assertEquals(
+            listOf("bread", "milk", "cheese"),
+            owner.map { it.id }
+        )
+
+        assertEquals(
+            snapshot,
+            accountView(
+                "another-account",
+                snapshot,
+                emptyList(),
+                reorders
+            )
+        )
+
+        assertEquals(
+            owner,
+            accountView(
+                accountId,
+                snapshot,
+                emptyList(),
+                reorders
+            )
+        )
+    }
+
+    @Test
+    fun pendingUndoRemainsPrivateToOriginatingAccount() {
+        val snapshot = listOf(remote)
+        val operations = listOf(pendingUndo())
+
+        assertTrue(
+            accountView(
+                accountId, snapshot, operations
+            ).single().completed
+        )
+
+        assertFalse(
+            accountView(
+                "another-account", snapshot, operations
+            ).single().completed
+        )
+    }
+
+    @Test
+    fun acknowledgedAdditionRemainsVisibleAcrossCacheTransition() {
+        val operation =
+            PendingItemOperationEntity.addition(
+                accountId,
+                bread
+            )
+
+        val before = accountView(
+            accountId,
+            listOf(remote),
+            listOf(operation)
+        )
+
+        val authoritative = listOf(
+            remote,
+            bread.copy(updatedAt = 900)
+        )
+
+        val retrying = accountView(
+            accountId,
+            authoritative,
+            listOf(operation)
+        )
+
+        val committed = accountView(
+            accountId,
+            authoritative,
+            emptyList()
+        )
+
+        assertEquals(
+            before.map { it.id },
+            committed.map { it.id }
+        )
+
+        assertEquals(authoritative, retrying)
+        assertEquals(authoritative, committed)
+    }
+
+    @Test
+    fun acknowledgementPreservesLaterPendingIntent() {
+        val first = modification(
+            ItemChanges(description = "First edit"),
+            sequence = 1
+        )
+
+        val second = modification(
+            ItemChanges(description = "Second edit"),
+            sequence = 2
+        )
+
+        val before = accountView(
+            accountId,
+            listOf(remote),
+            listOf(first, second)
+        ).single()
+
+        val snapshot = listOf(
+            remote.copy(
+                description = "First edit",
+                updatedAt = 500
+            )
+        )
+
+        val after = accountView(
+            accountId,
+            snapshot,
+            listOf(second)
+        ).single()
+
+        assertEquals("Second edit", before.description)
+        assertEquals(before.description, after.description)
+
+        assertEquals(
+            "First edit",
+            accountView(
+                "another-account",
+                snapshot,
+                listOf(second)
+            ).single().description
+        )
+    }
+
+    @Test
+    fun acknowledgedDeletionDoesNotReappear() {
+        val operation =
+            PendingItemOperationEntity.deletion(
+                accountId,
+                remote.copy(updatedAt = 300)
+            )
+
+        val before = accountView(
+            accountId,
+            listOf(remote),
+            listOf(operation)
+        )
+
+        val snapshot = listOf(
+            remote.copy(deletedAt = 500)
+        )
+
+        val after = accountView(
+            accountId,
+            snapshot,
+            emptyList()
+        )
+
+        assertTrue(before.isEmpty())
+        assertTrue(after.isEmpty())
+    }
+
+    @Test
+    fun acknowledgedReorderRetainsAuthoritativeOrder() {
+        val snapshot = listOf(remote, bread, cheese)
+
+        val before = accountView(
+            accountId,
+            snapshot,
+            emptyList(),
+            listOf(move())
+        )
+
+        val authoritative = listOf(
+            bread.copy(position = 10),
+            remote.copy(position = 20),
+            cheese.copy(position = 30)
+        )
+
+        val after = accountView(
+            accountId,
+            authoritative,
+            emptyList()
+        )
+
+        assertEquals(
+            before.map { it.id },
+            after.map { it.id }
+        )
+
+        assertEquals(authoritative, after)
+    }
+
+    @Test
+    fun reconciliationNeverMutatesAuthoritativeInput() {
+        val snapshot = mutableListOf(remote, bread, cheese)
+        val original = snapshot.toList()
+
+        accountView(
+            accountId,
+            snapshot,
+            listOf(
+                modification(
+                    ItemChanges(description = "Private edit")
+                )
+            ),
+            listOf(move(sequence = 2))
+        )
+
+        assertEquals(original, snapshot)
+    }
 }

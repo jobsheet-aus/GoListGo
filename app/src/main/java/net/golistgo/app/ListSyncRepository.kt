@@ -367,6 +367,23 @@ class ListSyncRepository(
         dao: GoListGoDao,
         accountId: String = checkNotNull(client.auth.currentSessionOrNull()?.user?.id)
     ): ListSyncSnapshot = OnlineSyncBoundary.mutex.withLock {
+        refreshListWithinBoundary(
+            listId,
+            dao,
+            accountId
+        )
+    }
+
+    /**
+     * Caller must already hold OnlineSyncBoundary.mutex.
+     */
+    internal suspend fun refreshListWithinBoundary(
+        listId: String,
+        dao: GoListGoDao,
+        accountId: String,
+        acknowledgedOperations:
+            List<OnlineOperationReference> = emptyList()
+    ): ListSyncSnapshot {
         check(client.auth.currentSessionOrNull()?.user?.id == accountId)
         val snapshot = loadSnapshot(listId)
         check(client.auth.currentSessionOrNull()?.user?.id == accountId)
@@ -374,7 +391,7 @@ class ListSyncRepository(
 
         if (snapshot.state in setOf("removed", "deleted", "not_found")) {
             dao.withdrawListAccess(accountId, listId)
-            return@withLock snapshot
+            return snapshot
         }
         check(snapshot.state == "active") { "Unexpected snapshot state: ${snapshot.state}" }
 
@@ -434,10 +451,12 @@ class ListSyncRepository(
         dao.mergeRemoteItems(
             listId = listId,
             accountId = accountId,
-            remoteItems = remoteItems
+            remoteItems = remoteItems,
+            acknowledgedOperations =
+                acknowledgedOperations
         )
 
-        snapshot
+        return snapshot
     }
 
 
