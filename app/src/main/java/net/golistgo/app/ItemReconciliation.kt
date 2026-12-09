@@ -75,6 +75,32 @@ internal fun reconcileOnlineItems(
                 }
             }
 
+            PendingItemOperationEntity.UNDO_COMPLETION -> {
+                val restoredCompletion =
+                    checkNotNull(operation.completed)
+
+                check(
+                    !operation.originalOperationId.isNullOrBlank()
+                ) {
+                    "Missing original completion operation"
+                }
+
+                if (
+                    current != null &&
+                    current.deletedAt == null &&
+                    current.completed != restoredCompletion
+                ) {
+                    effective[operation.itemId] =
+                        ItemChanges(
+                            completed = restoredCompletion
+                        ).applyTo(
+                            current,
+                            operation.updatedAt,
+                            accountId
+                        )
+                }
+            }
+
             PendingItemOperationEntity.DELETE -> {
                 if (
                     current != null &&

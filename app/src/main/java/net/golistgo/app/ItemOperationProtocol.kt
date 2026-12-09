@@ -86,6 +86,19 @@ internal fun itemOperationPayload(
             }
         }
 
+        PendingItemOperationEntity.UNDO_COMPLETION -> {
+            val originalId =
+                checkNotNull(operation.originalOperationId) {
+                    "Missing original completion operation"
+                }
+
+            check(originalId.isNotBlank()) {
+                "Missing original completion operation"
+            }
+
+            put("original_operation_id", originalId)
+        }
+
         PendingItemOperationEntity.DELETE -> Unit
 
         else -> error("Unknown item operation kind")

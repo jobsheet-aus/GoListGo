@@ -186,4 +186,92 @@ class ItemOperationProtocolTest {
     fun unsupportedOperationIsRejected() {
         itemOperationPayload(operation("UNKNOWN"))
     }
+
+    @Test
+    fun conditionalUndoReferencesOriginalOperationOnly() {
+        val queued = operation(
+            PendingItemOperationEntity.UNDO_COMPLETION
+        ).copy(
+            originalOperationId =
+                "8d68ca78-4389-4b89-9e01-0d448fdc5482",
+            completed = true,
+            description = "Unrelated description",
+            quantityChanged = true,
+            quantity = 9
+        )
+
+        val payload = itemOperationPayload(queued)
+
+        assertEquals(
+            setOf("original_operation_id"),
+            payload.keys
+        )
+
+        assertEquals(
+            JsonPrimitive(queued.originalOperationId),
+            payload["original_operation_id"]
+        )
+    }
+
+    @Test
+    fun conditionalUndoRetainsStableRetryPayload() {
+        val queued = operation(
+            PendingItemOperationEntity.UNDO_COMPLETION
+        ).copy(
+            originalOperationId = "original-operation",
+            completed = true
+        )
+
+        assertEquals(
+            itemOperationPayload(queued),
+            itemOperationPayload(
+                queued.copy(deliverySequence = 99)
+            )
+        )
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun conditionalUndoRequiresOriginalOperation() {
+        itemOperationPayload(
+            operation(
+                PendingItemOperationEntity.UNDO_COMPLETION
+            )
+        )
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun conditionalUndoRejectsBlankOriginalOperation() {
+        itemOperationPayload(
+            operation(
+                PendingItemOperationEntity.UNDO_COMPLETION
+            ).copy(
+                originalOperationId = " "
+            )
+        )
+    }
+
+    @Test
+    fun conditionalUndoHasIndependentOperationIdentity() {
+        val first = operation(
+            PendingItemOperationEntity.UNDO_COMPLETION
+        ).copy(
+            originalOperationId = "original"
+        )
+
+        val second = operation(
+            PendingItemOperationEntity.UNDO_COMPLETION
+        ).copy(
+            originalOperationId = "original"
+        )
+
+        assertNotEquals(
+            first.operationId,
+            second.operationId
+        )
+
+        assertEquals(
+            itemOperationPayload(first),
+            itemOperationPayload(second)
+        )
+    }
 }

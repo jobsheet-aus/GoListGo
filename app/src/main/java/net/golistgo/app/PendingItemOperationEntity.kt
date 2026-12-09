@@ -41,7 +41,8 @@ data class PendingItemOperationEntity(
     @ColumnInfo(defaultValue = "''")
     val operationId: String = UUID.randomUUID().toString(),
     @ColumnInfo(defaultValue = "0")
-    val deliverySequence: Long = 0
+    val deliverySequence: Long = 0,
+    val originalOperationId: String? = null
 ) {
     fun changes(): ItemChanges = ItemChanges(
         description = description,
@@ -54,6 +55,23 @@ data class PendingItemOperationEntity(
         const val ADD = "ADD"
         const val UPDATE = "UPDATE"
         const val DELETE = "DELETE"
+        const val UNDO_COMPLETION = "UNDO_COMPLETION"
+
+        fun completionUndo(
+            accountId: String,
+            item: ItemEntity,
+            originalOperationId: String,
+            completed: Boolean,
+            updatedAt: Long
+        ) = PendingItemOperationEntity(
+            accountId = accountId,
+            listId = item.listId,
+            itemId = item.id,
+            kind = UNDO_COMPLETION,
+            updatedAt = updatedAt,
+            completed = completed,
+            originalOperationId = originalOperationId
+        )
 
         fun addition(accountId: String, item: ItemEntity) = PendingItemOperationEntity(
             accountId = accountId,

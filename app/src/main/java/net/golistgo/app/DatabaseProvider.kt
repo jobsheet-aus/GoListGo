@@ -33,7 +33,8 @@ internal object DatabaseProvider {
                 MIGRATION_7_8,
                 MIGRATION_8_9,
                 MIGRATION_9_10,
-                MIGRATION_10_11
+                MIGRATION_10_11,
+                MIGRATION_11_12
             )
             .build()
 }
@@ -313,6 +314,20 @@ private val MIGRATION_10_11 = object : Migration(
             "CREATE INDEX " +
                 "index_pending_reorders_accountId_listId_deliverySequence " +
                 "ON pending_reorders(accountId, listId, deliverySequence)"
+        )
+    }
+}
+
+private val MIGRATION_11_12 = object : Migration(
+    11,
+    12
+) {
+    override suspend fun migrate(
+        connection: androidx.sqlite.SQLiteConnection
+    ) {
+        connection.execSQL(
+            "ALTER TABLE pending_item_operations " +
+                "ADD COLUMN originalOperationId TEXT"
         )
     }
 }

@@ -12,7 +12,7 @@ import androidx.room3.RoomDatabase
         PendingItemOperationEntity::class,
         OperationSequenceEntity::class
     ],
-    version = 11
+    version = 12
 )
 abstract class GoListGoDatabase : RoomDatabase() {
     abstract fun dao(): GoListGoDao
