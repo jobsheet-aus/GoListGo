@@ -163,6 +163,10 @@ internal class RealtimeCoordinator(
                     if (snapshot.state != "active") {
                         rebuildVisibleLists(accountId)
                     } else {
+                        val transactionState =
+                            ApplicationItemTransactions
+                                .executor.state.value
+
                         val refreshedList = dao.loadList(listId)
                         val refreshedItems = dao.loadItems(listId)
                         if (authRepository.currentUserId() != accountId ||
@@ -171,7 +175,8 @@ internal class RealtimeCoordinator(
                             listWorkspace.publishRefreshedList(
                                 accountId,
                                 refreshedList,
-                                refreshedItems
+                                refreshedItems,
+                                transactionState
                             )
                         }
                     }

@@ -1146,6 +1146,50 @@ private fun GoListGoApp(
     }
 
     LaunchedEffect(
+        activeListRestored,
+        authState.initialized,
+        authState.userId,
+        listWorkspace
+    ) {
+        if (
+            !activeListRestored ||
+            !authState.initialized
+        ) {
+            return@LaunchedEffect
+        }
+
+        val accountId = authState.userId
+
+        ApplicationItemTransactions.executor.state.collect {
+            transactionState ->
+
+            if (
+                transactionState.idle &&
+                authRepository.currentUserId() == accountId
+            ) {
+                onlineSyncCoordinator.request(accountId)
+
+                try {
+                    rebuildVisibleLists(
+                        accountId,
+                        store.loadLastActiveListId()
+                    )
+                } catch (
+                    exception: kotlinx.coroutines.CancellationException
+                ) {
+                    throw exception
+                } catch (exception: Exception) {
+                    Log.w(
+                        "GoListGoSync",
+                        "Post-transaction workspace refresh failed",
+                        exception
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(
         onlineSyncCoordinator,
         activeListRestored,
         authState.initialized,

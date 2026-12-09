@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -54,6 +55,9 @@ internal class ListWorkspace(
 
     private val visibleListMutex = Mutex()
 
+    private val itemTransactions =
+        ApplicationItemTransactions.executor
+
     private var publishedAccountId: String? = null
 
     private fun permitsOnlineAccess(accountId: String?): Boolean =
@@ -94,13 +98,26 @@ internal class ListWorkspace(
             mutableLists.clear()
             mutableLists.addAll(loaded.lists)
 
-            mutableItemsByList.clear()
+            val visibleIds =
+                loaded.lists.map { it.id }.toSet()
+
+            mutableItemsByList.keys
+                .filterNot { it in visibleIds }
+                .forEach { mutableItemsByList.remove(it) }
 
             loaded.lists.forEach { list ->
-                mutableItemsByList[list.id] =
-                    mutableStateListOf<ItemEntity>().apply {
-                        addAll(loaded.items[list.id].orEmpty())
+                val collection =
+                    mutableItemsByList.getOrPut(list.id) {
+                        mutableStateListOf<ItemEntity>()
                     }
+
+                val refreshed =
+                    loaded.items[list.id].orEmpty()
+
+                if (collection.toList() != refreshed) {
+                    collection.clear()
+                    collection.addAll(refreshed)
+                }
             }
         }
     }
@@ -134,8 +151,21 @@ internal class ListWorkspace(
                         permitsOnlineAccess(it)
                     }
 
+                val transactionState =
+                    itemTransactions.state.first {
+                        it.idle
+                    }
+
                 val loaded =
                     loadVisibleLists(visibleAccountId)
+
+                if (
+                    !transactionState.permitsPublication(
+                        itemTransactions.state.value
+                    )
+                ) {
+                    continue
+                }
 
                 val currentAccountId =
                     authRepository.currentUserId()
@@ -181,7 +211,22 @@ internal class ListWorkspace(
                 return@withLock
             }
 
+            val transactionState =
+                itemTransactions.state.value
+
+            if (!transactionState.idle) {
+                return@withLock
+            }
+
             val loaded = loadVisibleLists(accountId)
+
+            if (
+                !transactionState.permitsPublication(
+                    itemTransactions.state.value
+                )
+            ) {
+                return@withLock
+            }
 
             if (authRepository.currentUserId() != accountId) {
                 return@withLock
@@ -287,7 +332,8 @@ internal class ListWorkspace(
     fun publishRefreshedList(
         accountId: String,
         refreshedList: ListEntity,
-        refreshedItems: List<ItemEntity>
+        refreshedItems: List<ItemEntity>,
+        transactionState: ItemTransactionState
     ) {
         if (authRepository.currentUserId() != accountId) {
             return
@@ -295,6 +341,14 @@ internal class ListWorkspace(
 
         if (!permitsOnlineAccess(accountId)) {
             withdrawOnlineVisibility()
+            return
+        }
+
+        if (
+            !transactionState.permitsPublication(
+                itemTransactions.state.value
+            )
+        ) {
             return
         }
 
@@ -402,7 +456,20 @@ internal class ListWorkspace(
                 return@withLock
             }
 
+            val transactionState =
+                itemTransactions.state.first {
+                    it.idle
+                }
+
             val loaded = loadVisibleLists(null)
+
+            if (
+                !transactionState.permitsPublication(
+                    itemTransactions.state.value
+                )
+            ) {
+                return@withLock
+            }
 
             if (authRepository.currentUserId() != null) {
                 return@withLock
