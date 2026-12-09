@@ -1090,17 +1090,30 @@ private fun GoListGoApp(
         }
     }
 
-    fun persistItemAction(
+    fun <T> submitItemTransaction(
         accountId: String?,
         list: ListEntity,
-        action: suspend () -> Unit
+        onCommitted: suspend (T) -> Unit = {},
+        action: suspend () -> T
     ) {
+        val transaction =
+            ApplicationItemTransactions.executor.submit {
+                action()
+            }
+
         coroutineScope.launch {
             try {
-                action()
+                val result = transaction.await()
 
                 if (list.onlineState != "LOCAL") {
                     onlineSyncCoordinator.request(accountId)
+                }
+
+                if (
+                    list.onlineState == "LOCAL" ||
+                    authRepository.currentUserId() == accountId
+                ) {
+                    onCommitted(result)
                 }
             } catch (
                 exception: kotlinx.coroutines.CancellationException
@@ -2197,19 +2210,10 @@ private fun GoListGoApp(
                     val operationTime =
                         System.currentTimeMillis()
 
-                    persistItemAction(
-                        operationAccountId,
-                        currentList
-                    ) {
-                        val changed =
-                            itemPersistence.setBulkCompletion(
-                                list = currentList,
-                                itemIds = affectedIds,
-                                completed = false,
-                                updatedAt = operationTime,
-                                accountId = operationAccountId
-                            )
-
+                    submitItemTransaction(
+                        accountId = operationAccountId,
+                        list = currentList,
+                        onCommitted = { changed ->
                         val accountAvailable =
                             currentList.onlineState == "LOCAL" ||
                                 authRepository.currentUserId() ==
@@ -2223,16 +2227,6 @@ private fun GoListGoApp(
                                 authRepository.currentUserId(),
                                 currentList.id
                             )
-
-                            // Notify delivery immediately after
-                            // the local transaction commits.
-                            if (
-                                currentList.onlineState != "LOCAL"
-                            ) {
-                                onlineSyncCoordinator.request(
-                                    operationAccountId
-                                )
-                            }
 
                             val completionReceipts =
                                 changed.toList()
@@ -2255,22 +2249,10 @@ private fun GoListGoApp(
                                             operationAccountId
                                     )
                                 ) {
-                                    persistItemAction(
-                                        operationAccountId,
-                                        currentList
-                                    ) {
-                                        val restored =
-                                            itemPersistence
-                                                .undoBulkCompletion(
-                                                    list = currentList,
-                                                    receipts =
-                                                        completionReceipts,
-                                                    updatedAt =
-                                                        System.currentTimeMillis(),
-                                                    accountId =
-                                                        operationAccountId
-                                                )
-
+                                    submitItemTransaction(
+                                        accountId = operationAccountId,
+                                        list = currentList,
+                                        onCommitted = { restored ->
                                         if (
                                             currentList.onlineState ==
                                                 "LOCAL" ||
@@ -2305,10 +2287,30 @@ private fun GoListGoApp(
                                                 Toast.LENGTH_LONG
                                             ).show()
                                         }
+                                        }
+                                    ) {
+                                        val undoTime =
+                                            System.currentTimeMillis()
+
+                                        itemPersistence.undoBulkCompletion(
+                                            list = currentList,
+                                            receipts = completionReceipts,
+                                            updatedAt = undoTime,
+                                            accountId = operationAccountId
+                                        )
                                     }
                                 }
                             }
                         }
+                        }
+                    ) {
+                        itemPersistence.setBulkCompletion(
+                            list = currentList,
+                            itemIds = affectedIds,
+                            completed = false,
+                            updatedAt = operationTime,
+                            accountId = operationAccountId
+                        )
                     }
                 }
             }
@@ -3006,7 +3008,7 @@ private fun GoListGoApp(
                                 val accountId =
                                     authRepository.currentUserId()
 
-                                persistItemAction(accountId, list) {
+                                submitItemTransaction(accountId, list) {
                                     itemPersistence.add(
                                         list,
                                         item,
@@ -3018,7 +3020,7 @@ private fun GoListGoApp(
                                 val accountId =
                                     authRepository.currentUserId()
 
-                                persistItemAction(accountId, list) {
+                                submitItemTransaction(accountId, list) {
                                     itemPersistence.update(
                                         list = list,
                                         itemId = item.id,
@@ -3100,7 +3102,7 @@ private fun GoListGoApp(
                                         null
                                     }
 
-                                persistItemAction(accountId, list) {
+                                submitItemTransaction(accountId, list) {
                                     itemPersistence.reorder(
                                         list = list,
                                         positions = positions,
@@ -3117,7 +3119,7 @@ private fun GoListGoApp(
                                 val updatedAt =
                                     System.currentTimeMillis()
 
-                                persistItemAction(accountId, list) {
+                                submitItemTransaction(accountId, list) {
                                     itemPersistence.delete(
                                         list,
                                         item.id,

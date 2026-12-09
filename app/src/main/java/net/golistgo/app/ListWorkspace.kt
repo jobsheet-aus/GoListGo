@@ -223,7 +223,10 @@ internal class ListWorkspace(
             return
         }
 
-        listSyncRepository.discoverOnlineLists(dao) {
+        listSyncRepository.discoverOnlineLists(
+            dao,
+            accountId = accountId
+        ) {
             rebuildVisibleLists(
                 accountId,
                 preservedListId,

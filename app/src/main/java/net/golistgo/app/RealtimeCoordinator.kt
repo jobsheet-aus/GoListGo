@@ -153,7 +153,12 @@ internal class RealtimeCoordinator(
                 )
 
                 try {
-                    val snapshot = listSyncRepository.refreshList(listId, dao)
+                    val snapshot =
+                        listSyncRepository.refreshList(
+                            listId = listId,
+                            dao = dao,
+                            accountId = accountId
+                        )
                     if (authRepository.currentUserId() != accountId) return@collect
                     if (snapshot.state != "active") {
                         rebuildVisibleLists(accountId)
