@@ -24,13 +24,16 @@ class ItemReconciliationTest {
     private fun reconcile(
         remoteItems: List<ItemEntity> = listOf(remote),
         pending: List<PendingItemOperationEntity> =
+            emptyList(),
+        reorders: List<PendingReorderEntity> =
             emptyList()
     ): List<ItemEntity> =
         reconcileOnlineItems(
             listId,
             accountId,
             remoteItems,
-            pending
+            pending,
+            reorders
         )
 
     private fun modification(
@@ -42,7 +45,7 @@ class ItemReconciliationTest {
             accountId,
             item.copy(updatedAt = 300),
             changes
-        ).copy(sequence = sequence)
+        ).copy(sequence = sequence, deliverySequence = sequence)
 
     @Test
     fun serverContentsAreAuthoritativeWithoutPendingOperations() {
@@ -191,7 +194,7 @@ class ItemReconciliationTest {
             PendingItemOperationEntity.addition(
                 accountId,
                 remote
-            ).copy(sequence = 1)
+            ).copy(sequence = 1, deliverySequence = 1)
 
         val update = modification(
             ItemChanges(description = "Changed offline"),
@@ -276,7 +279,7 @@ class ItemReconciliationTest {
             PendingItemOperationEntity.deletion(
                 accountId,
                 remote.copy(updatedAt = 300)
-            ).copy(sequence = 1)
+            ).copy(sequence = 1, deliverySequence = 1)
 
         val update = modification(
             ItemChanges(description = "Delayed"),
@@ -369,74 +372,393 @@ class ItemReconciliationTest {
     }
 
 
-    @Test
-    fun pendingReorderPreservesPositionButAcceptsRemoteContents() {
-        val local = remote.copy(position = 80)
 
+    private val bread = remote.copy(
+        id = "bread",
+        description = "Bread",
+        position = 20
+    )
+
+    private val cheese = remote.copy(
+        id = "cheese",
+        description = "Cheese",
+        position = 30
+    )
+
+    private fun move(
+        sequence: Long = 1,
+        moved: String = "milk",
+        before: String? = "bread",
+        after: String? = "cheese",
+        state: String = "PENDING",
+        completed: Boolean = false
+    ) = PendingReorderEntity(
+        operationId = "reorder-$sequence",
+        accountId = accountId,
+        listId = listId,
+        expectedRevision = null,
+        movedItemId = moved,
+        movedCompleted = completed,
+        beforeItemId = before,
+        afterItemId = after,
+        baseOrderJson = "[]",
+        targetOrderJson = "[]",
+        createdAt = 300L,
+        state = state,
+        deliverySequence = sequence
+    )
+
+    @Test
+    fun pendingMovePreservesAuthoritativeItemContents() {
         val authoritative = remote.copy(
-            description = "Updated online",
+            description = "Oat milk",
             quantity = 9,
-            position = 20
+            updatedAt = 500
         )
 
-        val result = preservePendingReorderPositions(
-            listOf(authoritative),
-            listOf(local)
-        ).single()
+        val result = reconcile(
+            remoteItems = listOf(
+                authoritative,
+                bread,
+                cheese
+            ),
+            reorders = listOf(move())
+        )
 
         assertEquals(
-            authoritative.copy(position = 80),
-            result
+            listOf("bread", "milk", "cheese"),
+            result.map { it.id }
+        )
+
+        assertEquals(
+            authoritative.copy(position = 20),
+            result.first { it.id == "milk" }
         )
     }
 
     @Test
-    fun pendingReorderDoesNotOverrideRemoteDeletion() {
-        val deleted = remote.copy(
-            deletedAt = 500,
-            position = 20
-        )
+    fun rejectedMoveDoesNotAffectOrdering() {
+        val canonical = listOf(remote, bread, cheese)
 
         assertEquals(
-            listOf(deleted),
-            preservePendingReorderPositions(
-                listOf(deleted),
-                listOf(remote.copy(position = 80))
+            canonical,
+            reconcile(
+                remoteItems = canonical,
+                reorders = listOf(
+                    move(state = "CONFLICT")
+                )
             )
         )
     }
 
     @Test
-    fun remoteCompletionChangeRetainsAuthoritativePosition() {
-        val authoritative = remote.copy(
-            completed = true,
-            position = 20
+    fun retryableMoveRetainsOptimisticOrdering() {
+        val result = reconcile(
+            remoteItems = listOf(remote, bread, cheese),
+            reorders = listOf(
+                move(state = "RETRY")
+            )
         )
 
         assertEquals(
-            listOf(authoritative),
-            preservePendingReorderPositions(
-                listOf(authoritative),
-                listOf(remote.copy(position = 80))
-            )
+            listOf("bread", "milk", "cheese"),
+            result.map { it.id }
         )
     }
 
     @Test
-    fun pendingReorderDoesNotHideNewRemoteItems() {
+    fun rejectedMoveIsNotReplayedBeforeLaterMove() {
+        val result = reconcile(
+            remoteItems = listOf(remote, bread, cheese),
+            reorders = listOf(
+                move(
+                    sequence = 1,
+                    state = "CONFLICT"
+                ),
+                move(
+                    sequence = 2,
+                    moved = "cheese",
+                    before = null,
+                    after = "milk"
+                )
+            )
+        )
+
+        assertEquals(
+            listOf("cheese", "milk", "bread"),
+            result.map { it.id }
+        )
+    }
+
+    @Test
+    fun pendingMovePreservesRemoteAdditions() {
         val added = remote.copy(
             id = "new",
-            position = 30
+            position = 15
         )
 
-        val result = preservePendingReorderPositions(
-            listOf(remote, added),
-            listOf(remote.copy(position = 80))
+        val result = reconcile(
+            remoteItems = listOf(
+                remote,
+                bread,
+                cheese,
+                added
+            ),
+            reorders = listOf(move())
         )
 
-        assertEquals(2, result.size)
-        assertEquals(80, result.first().position)
-        assertEquals(added, result.last())
+        assertEquals(
+            listOf("new", "bread", "milk", "cheese"),
+            result.map { it.id }
+        )
     }
 
+    @Test
+    fun pendingMoveCannotResurrectRemoteDeletion() {
+        val deleted = remote.copy(deletedAt = 500)
+
+        val canonical = listOf(
+            deleted,
+            bread,
+            cheese
+        )
+
+        assertEquals(
+            canonical,
+            reconcile(
+                remoteItems = canonical,
+                reorders = listOf(move())
+            )
+        )
+    }
+
+    @Test
+    fun remoteCompletionChangeInvalidatesPendingMove() {
+        val completed = remote.copy(
+            completed = true
+        )
+
+        val canonical = listOf(
+            bread,
+            cheese,
+            completed
+        )
+
+        assertEquals(
+            canonical,
+            reconcile(
+                remoteItems = canonical,
+                reorders = listOf(move())
+            )
+        )
+    }
+
+    @Test
+    fun reorderDoesNotModifyOtherCompletionGroup() {
+        val checked = remote.copy(
+            id = "checked",
+            completed = true,
+            position = 90
+        )
+
+        val result = reconcile(
+            remoteItems = listOf(
+                remote,
+                bread,
+                cheese,
+                checked
+            ),
+            reorders = listOf(move())
+        )
+
+        assertEquals(
+            checked,
+            result.first { it.id == "checked" }
+        )
+    }
+
+    @Test
+    fun foreignAccountReorderIsExcluded() {
+        val canonical = listOf(remote, bread, cheese)
+
+        assertEquals(
+            canonical,
+            reconcile(
+                remoteItems = canonical,
+                reorders = listOf(
+                    move().copy(accountId = "foreign")
+                )
+            )
+        )
+    }
+
+    @Test
+    fun foreignListReorderIsExcluded() {
+        val canonical = listOf(remote, bread, cheese)
+
+        assertEquals(
+            canonical,
+            reconcile(
+                remoteItems = canonical,
+                reorders = listOf(
+                    move().copy(listId = "foreign")
+                )
+            )
+        )
+    }
+
+    @Test
+    fun additionIsReplayedBeforeSubsequentMove() {
+        val addition =
+            PendingItemOperationEntity.addition(
+                accountId,
+                cheese
+            ).copy(
+                sequence = 1,
+                deliverySequence = 1
+            )
+
+        val result = reconcile(
+            remoteItems = listOf(remote, bread),
+            pending = listOf(addition),
+            reorders = listOf(
+                move(
+                    sequence = 2,
+                    moved = "cheese",
+                    before = null,
+                    after = "milk"
+                )
+            )
+        )
+
+        assertEquals(
+            listOf("cheese", "milk", "bread"),
+            result.map { it.id }
+        )
+    }
+
+    @Test
+    fun laterCompletionPreservesEarlierMovePosition() {
+        val completion = modification(
+            ItemChanges(completed = true),
+            sequence = 2
+        )
+
+        val result = reconcile(
+            remoteItems = listOf(remote, bread, cheese),
+            pending = listOf(completion),
+            reorders = listOf(move(sequence = 1))
+        )
+
+        val completed =
+            result.first { it.id == "milk" }
+
+        assertTrue(completed.completed)
+        assertEquals(20, completed.position)
+    }
+
+    @Test
+    fun earlierCompletionPreventsInvalidSubsequentMove() {
+        val completion = modification(
+            ItemChanges(completed = true),
+            sequence = 1
+        )
+
+        val result = reconcile(
+            remoteItems = listOf(remote, bread, cheese),
+            pending = listOf(completion),
+            reorders = listOf(move(sequence = 2))
+        )
+
+        val completed =
+            result.first { it.id == "milk" }
+
+        assertTrue(completed.completed)
+        assertEquals(10, completed.position)
+    }
+
+    @Test
+    fun laterDeletionPreservesRemainingItems() {
+        val deletion =
+            PendingItemOperationEntity.deletion(
+                accountId,
+                remote
+            ).copy(
+                sequence = 2,
+                deliverySequence = 2
+            )
+
+        val result = reconcile(
+            remoteItems = listOf(remote, bread, cheese),
+            pending = listOf(deletion),
+            reorders = listOf(move(sequence = 1))
+        )
+
+        assertNotNull(
+            result.first { it.id == "milk" }.deletedAt
+        )
+
+        assertEquals(
+            listOf("bread", "cheese"),
+            result.filter {
+                it.deletedAt == null
+            }.map { it.id }
+        )
+    }
+
+    @Test
+    fun movesReplayInPersistentSequenceNotInputOrder() {
+        val result = reconcile(
+            remoteItems = listOf(remote, bread, cheese),
+            reorders = listOf(
+                move(
+                    sequence = 2,
+                    moved = "cheese",
+                    before = null,
+                    after = "bread"
+                ),
+                move(sequence = 1)
+            )
+        )
+
+        assertEquals(
+            listOf("cheese", "bread", "milk"),
+            result.map { it.id }
+        )
+    }
+
+    @Test
+    fun missingReorderAnchorsPreserveAuthoritativeOrder() {
+        val canonical = listOf(remote, bread, cheese)
+
+        assertEquals(
+            canonical,
+            reconcile(
+                remoteItems = canonical,
+                reorders = listOf(
+                    move(
+                        before = "missing-before",
+                        after = "missing-after"
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
+    fun alreadySatisfiedMovePreservesCanonicalPositions() {
+        val canonical = listOf(
+            bread.copy(position = 100),
+            remote.copy(position = 200),
+            cheese.copy(position = 300)
+        )
+
+        assertEquals(
+            canonical,
+            reconcile(
+                remoteItems = canonical,
+                reorders = listOf(move())
+            )
+        )
+    }
 }

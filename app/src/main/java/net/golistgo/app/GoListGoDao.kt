@@ -663,22 +663,16 @@ interface GoListGoDao {
         val pendingOperations =
             loadListItemOperations(accountId, listId)
 
-        val reconciled = reconcileOnlineItems(
+        val effective = reconcileOnlineItems(
             listId = listId,
             accountId = accountId,
             remoteItems = remoteItems,
-            pendingOperations = pendingOperations
+            pendingOperations = pendingOperations,
+            pendingReorders = loadListReorders(
+                listId,
+                accountId
+            )
         )
-
-        val effective =
-            if (loadListReorders(listId, accountId).isNotEmpty()) {
-                preservePendingReorderPositions(
-                    reconciled,
-                    localItems
-                )
-            } else {
-                reconciled
-            }
 
         val effectiveIds =
             effective.map { it.id }.toSet()

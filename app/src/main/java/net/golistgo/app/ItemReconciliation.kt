@@ -13,7 +13,8 @@ internal fun reconcileOnlineItems(
     listId: String,
     accountId: String,
     remoteItems: List<ItemEntity>,
-    pendingOperations: List<PendingItemOperationEntity>
+    pendingOperations: List<PendingItemOperationEntity>,
+    pendingReorders: List<PendingReorderEntity> = emptyList()
 ): List<ItemEntity> {
     require(remoteItems.all { it.listId == listId }) {
         "Remote snapshot contains unrelated items"
@@ -23,14 +24,9 @@ internal fun reconcileOnlineItems(
         .associateBy { it.id }
         .toMutableMap()
 
-    val operations = pendingOperations
-        .filter {
-            it.listId == listId &&
-                it.accountId == accountId
-        }
-        .sortedBy { it.sequence }
-
-    for (operation in operations) {
+    fun applyItemOperation(
+        operation: PendingItemOperationEntity
+    ) {
         val current = effective[operation.itemId]
 
         when (operation.kind) {
@@ -97,36 +93,98 @@ internal fun reconcileOnlineItems(
         }
     }
 
-    return effective.values.sortedWith(
-        compareBy<ItemEntity> { it.completed }
-            .thenBy { it.position }
-            .thenBy { it.createdAt }
-            .thenBy { it.id }
-    )
-}
+    fun applyReorder(
+        operation: PendingReorderEntity
+    ) {
+        val activeItems = effective.values
+            .filter { it.deletedAt == null }
+            .sortedWith(onlineItemOrder)
 
-/**
- * Preserve unresolved local ordering without replacing
- * authoritative item contents or completion states.
- */
-internal fun preservePendingReorderPositions(
-    reconciledItems: List<ItemEntity>,
-    localItems: List<ItemEntity>
-): List<ItemEntity> {
-    val localById = localItems.associateBy { it.id }
+        val currentOrder =
+            activeItems.map { it.id }
 
-    return reconciledItems.map { item ->
-        val local = localById[item.id]
+        val target = rebaseReorderTarget(
+            operation,
+            activeItems.map {
+                OnlineOrderItem(
+                    id = it.id,
+                    completed = it.completed
+                )
+            }
+        ) ?: return
 
-        if (
-            item.deletedAt == null &&
-            local != null &&
-            local.deletedAt == null &&
-            item.completed == local.completed
-        ) {
-            item.copy(position = local.position)
-        } else {
-            item
+        if (target == currentOrder) {
+            return
         }
+
+        val moved =
+            effective[operation.movedItemId]
+                ?: return
+
+        // Normalise only the moved item's completion group.
+        // Other item fields and attribution remain untouched.
+        target.mapNotNull { effective[it] }
+            .filter {
+                it.deletedAt == null &&
+                    it.completed == moved.completed
+            }
+            .forEachIndexed { index, item ->
+                val position = (index + 1) * 10
+
+                if (item.position != position) {
+                    effective[item.id] =
+                        item.copy(position = position)
+                }
+            }
     }
+
+    // The sequence is allocated transactionally across
+    // both persistent operation tables.
+    //
+    // Neither device timestamps nor cached item positions
+    // determine replay order.
+
+    val replayOperations =
+        mutableListOf<Pair<Long, () -> Unit>>()
+
+    pendingOperations
+        .filter {
+            it.accountId == accountId &&
+                it.listId == listId
+        }
+        .forEach { operation ->
+            replayOperations.add(
+                operation.deliverySequence to {
+                    applyItemOperation(operation)
+                }
+            )
+        }
+
+    pendingReorders
+        .filter {
+            it.accountId == accountId &&
+                it.listId == listId &&
+                it.state in setOf("PENDING", "RETRY")
+        }
+        .forEach { operation ->
+            replayOperations.add(
+                operation.deliverySequence to {
+                    applyReorder(operation)
+                }
+            )
+        }
+
+    replayOperations
+        .sortedBy { it.first }
+        .forEach { (_, apply) ->
+            apply()
+        }
+
+    return effective.values.sortedWith(onlineItemOrder)
 }
+
+private val onlineItemOrder =
+    compareBy<ItemEntity> { it.completed }
+        .thenBy { it.position }
+        .thenBy { it.createdAt }
+        .thenBy { it.id }
