@@ -583,23 +583,13 @@ internal fun ListScreen(
                                         editingItemId
                                     }
                             },
-                            onUpdate = { newDescription, newQuantity ->
+                            onUpdate = { changes ->
                                 val index =
                                     items.indexOfFirst {
                                         it.id == item.id
                                     }
 
                                 if (index >= 0) {
-                                    val changes = ItemChanges(
-                                        description =
-                                            newDescription.takeIf {
-                                                it != item.description
-                                            },
-                                        quantityChanged =
-                                            newQuantity != item.quantity,
-                                        quantity = newQuantity
-                                    )
-
                                     if (!changes.isEmpty()) {
                                         val updatedItem =
                                             changes.applyTo(
@@ -921,13 +911,22 @@ private fun ListItemRow(
     creatorName: String?,
     fontScale: Float,
     onEditingChange: (Boolean) -> Unit,
-    onUpdate: (String, Int?) -> Unit,
+    onUpdate: (ItemChanges) -> Unit,
     onToggle: () -> Unit,
     onDelete: () -> Unit
 ) {
     var editing by remember(item.id) { mutableStateOf(false) }
+
+    var editBaseline by remember(item.id) {
+        mutableStateOf(
+            ItemEditBaseline(
+                item.description,
+                item.quantity
+            )
+        )
+    }
     var itemMenuExpanded by remember(item.id) { mutableStateOf(false) }
-    var editDescription by remember(item.id, item.description) {
+    var editDescription by remember(item.id) {
         mutableStateOf(
             TextFieldValue(
                 text = item.description,
@@ -935,10 +934,10 @@ private fun ListItemRow(
             )
         )
     }
-    var editQuantity by remember(item.id, item.quantity) {
+    var editQuantity by remember(item.id) {
         mutableStateOf(item.quantity?.toString().orEmpty())
     }
-    var editQuantityFieldValue by remember(item.id, item.quantity) {
+    var editQuantityFieldValue by remember(item.id) {
         val initialValue = item.quantity?.toString().orEmpty()
 
         mutableStateOf(
@@ -1023,7 +1022,14 @@ private fun ListItemRow(
                 null
             }
 
-        onUpdate(newDescription, newQuantity)
+        val changes = editBaseline.changes(
+            newDescription,
+            newQuantity
+        )
+
+        if (!changes.isEmpty()) {
+            onUpdate(changes)
+        }
         editing = false
         onEditingChange(false)
     }
@@ -1234,7 +1240,19 @@ private fun ListItemRow(
                                 text = item.description,
                                 selection = TextRange(0, item.description.length)
                             )
+                            editQuantity =
+                                item.quantity?.toString().orEmpty()
+
+                            editQuantityFieldValue = TextFieldValue(
+                                text = editQuantity,
+                                selection = TextRange(editQuantity.length)
+                            )
+
                             focusQuantityOnEdit = false
+                            editBaseline = ItemEditBaseline(
+                                item.description,
+                                item.quantity
+                            )
                             editing = true
                             onEditingChange(true)
                         },
