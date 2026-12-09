@@ -1,5 +1,11 @@
 import { browserClientInstanceId, supabase } from '../lib/supabase'
 import type { OnlineItemSnapshot } from './types'
+import {
+  completionUndoFilter,
+  type BulkCompletionItem,
+} from './completionUndo'
+
+export type { BulkCompletionItem } from './completionUndo'
 
 export function createList(id: string, name: string, kind: string, position: number) {
   const now = new Date().toISOString()
@@ -40,11 +46,6 @@ export async function updateItems(items: OnlineItemSnapshot[], changes: Partial<
   return result
 }
 
-export type BulkCompletionItem = {
-  id: string
-  updated_at: string
-}
-
 export async function setItemsCompleted(
   items: OnlineItemSnapshot[],
   completed: boolean,
@@ -66,7 +67,7 @@ export async function setItemsCompleted(
     .in('id', ids)
     .eq('completed', !completed)
     .is('deleted_at', null)
-    .select('id,updated_at')
+    .select('id,completion_revision')
 }
 
 export async function undoBulkCompletion(
@@ -77,11 +78,15 @@ export async function undoBulkCompletion(
     return { error: null, restored: [] as string[] }
   }
 
-  const updatedAt = items[0].updated_at
+  let filter: string
 
-  if (items.some(item => item.updated_at !== updatedAt)) {
+  try {
+    filter = completionUndoFilter(items)
+  } catch (error) {
     return {
-      error: new Error('Inconsistent undo timestamps'),
+      error: error instanceof Error
+        ? error
+        : new Error('Invalid completion undo'),
       restored: [] as string[],
     }
   }
@@ -92,8 +97,7 @@ export async function undoBulkCompletion(
       updated_at: new Date().toISOString(),
       origin_client_id: browserClientInstanceId,
     })
-    .in('id', items.map(item => item.id))
-    .eq('updated_at', updatedAt)
+    .or(filter)
     .eq('completed', completed)
     .is('deleted_at', null)
     .select('id')
