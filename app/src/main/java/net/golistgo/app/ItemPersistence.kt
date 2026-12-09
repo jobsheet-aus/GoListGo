@@ -100,7 +100,7 @@ internal class ItemPersistence(
         updatedAt: Long,
         accountId: String?,
         expectedUpdatedAt: Long? = null
-    ): List<ItemEntity> {
+    ): List<BulkCompletionChange> {
         val account =
             if (list.onlineState == "LOCAL") {
                 null
@@ -115,6 +115,45 @@ internal class ItemPersistence(
             completed = completed,
             updatedAt = updatedAt,
             expectedUpdatedAt = expectedUpdatedAt
+        )
+    }
+
+    suspend fun undoBulkCompletion(
+        list: ListEntity,
+        receipts: List<BulkCompletionChange>,
+        updatedAt: Long,
+        accountId: String?
+    ): Int {
+        if (list.onlineState == "LOCAL") {
+            var restored = 0
+
+            for (
+                (previousState, changes) in
+                    receipts.groupBy { it.previousCompleted }
+            ) {
+                for (
+                    (originalTime, group) in
+                        changes.groupBy { it.updatedAt }
+                ) {
+                    restored += dao.saveBulkCompletion(
+                        listId = list.id,
+                        accountId = null,
+                        itemIds = group.map { it.itemId },
+                        completed = previousState,
+                        updatedAt = updatedAt,
+                        expectedUpdatedAt = originalTime
+                    ).size
+                }
+            }
+
+            return restored
+        }
+
+        return dao.saveOnlineBulkCompletionUndo(
+            accountId = requireAccount(accountId),
+            listId = list.id,
+            receipts = receipts,
+            updatedAt = updatedAt
         )
     }
 

@@ -2222,8 +2222,8 @@ private fun GoListGoApp(
                                 )
                             }
 
-                            val changedIds =
-                                changed.map { it.id }
+                            val completionReceipts =
+                                changed.toList()
 
                             coroutineScope.launch {
                                 val result =
@@ -2249,16 +2249,14 @@ private fun GoListGoApp(
                                     ) {
                                         val restored =
                                             itemPersistence
-                                                .setBulkCompletion(
+                                                .undoBulkCompletion(
                                                     list = currentList,
-                                                    itemIds = changedIds,
-                                                    completed = true,
+                                                    receipts =
+                                                        completionReceipts,
                                                     updatedAt =
                                                         System.currentTimeMillis(),
                                                     accountId =
-                                                        operationAccountId,
-                                                    expectedUpdatedAt =
-                                                        operationTime
+                                                        operationAccountId
                                                 )
 
                                         if (
@@ -2273,15 +2271,20 @@ private fun GoListGoApp(
                                             )
 
                                             val message =
-                                                when (restored.size) {
-                                                    changedIds.size ->
-                                                        "Completion change undone"
-
-                                                    0 ->
+                                                when {
+                                                    restored == 0 ->
                                                         "Items have changed since the original operation"
 
+                                                    currentList.onlineState !=
+                                                        "LOCAL" ->
+                                                        "Undo queued for synchronisation"
+
+                                                    restored ==
+                                                        completionReceipts.size ->
+                                                        "Completion change undone"
+
                                                     else ->
-                                                        "${restored.size} of ${changedIds.size} items restored"
+                                                        "$restored of ${completionReceipts.size} items restored"
                                                 }
 
                                             Toast.makeText(

@@ -366,7 +366,9 @@ interface GoListGoDao {
         listId: String,
         itemId: String,
         changes: ItemChanges,
-        updatedAt: Long
+        updatedAt: Long,
+        operationId: String =
+            java.util.UUID.randomUUID().toString()
     ): ItemEntity? {
         check(loadListAccountState(listId, accountId) != null) { "List access withdrawn" }
         val current = loadItem(listId, itemId) ?: return null
@@ -375,7 +377,9 @@ interface GoListGoDao {
         val updated = changes.applyTo(current, updatedAt, accountId)
         updateItem(updated)
         insertPendingItemOperation(
-            PendingItemOperationEntity.modification(accountId, updated, changes)
+            PendingItemOperationEntity
+                .modification(accountId, updated, changes)
+                .copy(operationId = operationId)
         )
         return updated
     }
@@ -558,7 +562,7 @@ interface GoListGoDao {
         completed: Boolean,
         updatedAt: Long,
         expectedUpdatedAt: Long? = null
-    ): List<ItemEntity> {
+    ): List<BulkCompletionChange> {
         if (accountId == null) {
             check(loadList(listId)?.onlineState == "LOCAL") {
                 "List is no longer local"
@@ -574,7 +578,7 @@ interface GoListGoDao {
             }
         }
 
-        val changed = mutableListOf<ItemEntity>()
+        val changed = mutableListOf<BulkCompletionChange>()
 
         for (itemId in itemIds.distinct()) {
             val current =
@@ -598,6 +602,13 @@ interface GoListGoDao {
                 completed = completed
             )
 
+            val originalOperationId =
+                if (accountId == null) {
+                    null
+                } else {
+                    java.util.UUID.randomUUID().toString()
+                }
+
             val updated =
                 if (accountId == null) {
                     saveLocalItemChanges(
@@ -612,16 +623,104 @@ interface GoListGoDao {
                         listId,
                         itemId,
                         changes,
-                        updatedAt
+                        updatedAt,
+                        checkNotNull(originalOperationId)
                     )
                 }
 
             if (updated != null) {
-                changed.add(updated)
+                changed.add(
+                    BulkCompletionChange(
+                        itemId = updated.id,
+                        previousCompleted = current.completed,
+                        updatedAt = updated.updatedAt,
+                        originalOperationId = originalOperationId
+                    )
+                )
             }
         }
 
         return changed
+    }
+
+    @Transaction
+    suspend fun saveOnlineBulkCompletionUndo(
+        accountId: String,
+        listId: String,
+        receipts: List<BulkCompletionChange>,
+        updatedAt: Long
+    ): Int {
+        check(
+            loadListAccountState(listId, accountId) != null
+        ) {
+            "List access withdrawn"
+        }
+
+        var queued = 0
+
+        val outstandingByItem =
+            loadListItemOperations(accountId, listId)
+                .groupBy { it.itemId }
+
+        for (receipt in receipts.distinctBy { it.itemId }) {
+            val originalOperationId =
+                checkNotNull(receipt.originalOperationId)
+
+            require(originalOperationId.isNotBlank())
+
+            val current =
+                loadItem(listId, receipt.itemId)
+                    ?: continue
+
+            if (current.deletedAt != null) {
+                continue
+            }
+
+            // Do not queue an undo over a newer,
+            // outstanding completion change made locally.
+            val interveningCompletion =
+                hasInterveningCompletionOperation(
+                    originalOperationId,
+                    outstandingByItem[receipt.itemId]
+                        ?: emptyList()
+                )
+
+            if (interveningCompletion) {
+                continue
+            }
+
+            // The authoritative server may reject this
+            // request after an intervening remote change.
+            val operation =
+                PendingItemOperationEntity.completionUndo(
+                    accountId = accountId,
+                    item = current,
+                    originalOperationId = originalOperationId,
+                    completed = receipt.previousCompleted,
+                    updatedAt = updatedAt
+                )
+
+            insertPendingItemOperation(operation)
+
+            if (
+                current.completed !=
+                    receipt.previousCompleted
+            ) {
+                updateItem(
+                    ItemChanges(
+                        completed = receipt.previousCompleted
+                    ).applyTo(
+                        current,
+                        updatedAt,
+                        accountId
+                    )
+                )
+            }
+
+            queued++
+        }
+
+        return queued
     }
 
     suspend fun applyItemPositions(
