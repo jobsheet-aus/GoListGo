@@ -761,4 +761,130 @@ class ItemReconciliationTest {
             )
         )
     }
+
+    private fun pendingUndo(
+        sequence: Long = 2
+    ) = PendingItemOperationEntity.completionUndo(
+        accountId = accountId,
+        item = remote,
+        originalOperationId = "original-completion",
+        completed = true,
+        updatedAt = 400
+    ).copy(
+        deliverySequence = sequence
+    )
+
+    @Test
+    fun pendingUndoPreservesUnrelatedRemoteContents() {
+        val authoritative = remote.copy(
+            completed = false,
+            description = "Updated online",
+            quantity = 9
+        )
+
+        val result = reconcile(
+            remoteItems = listOf(authoritative),
+            pending = listOf(pendingUndo())
+        ).single()
+
+        assertTrue(result.completed)
+        assertEquals("Updated online", result.description)
+        assertEquals(9, result.quantity)
+    }
+
+    @Test
+    fun pendingUndoCannotResurrectDeletedItem() {
+        val deleted = remote.copy(deletedAt = 500)
+
+        assertEquals(
+            listOf(deleted),
+            reconcile(
+                remoteItems = listOf(deleted),
+                pending = listOf(pendingUndo())
+            )
+        )
+    }
+
+    @Test
+    fun pendingUndoCannotRecreateMissingItem() {
+        assertTrue(
+            reconcile(
+                remoteItems = emptyList(),
+                pending = listOf(pendingUndo())
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun pendingUndoFollowsOriginalCompletionOperation() {
+        val original = modification(
+            ItemChanges(completed = false),
+            sequence = 1
+        ).copy(
+            operationId = "original-completion"
+        )
+
+        val result = reconcile(
+            remoteItems = listOf(
+                remote.copy(completed = true)
+            ),
+            pending = listOf(
+                pendingUndo(),
+                original
+            )
+        ).single()
+
+        assertTrue(result.completed)
+    }
+
+    @Test
+    fun laterCompletionIntentTakesPrecedenceOverUndo() {
+        val result = reconcile(
+            pending = listOf(
+                modification(
+                    ItemChanges(completed = false),
+                    sequence = 3
+                ),
+                pendingUndo(sequence = 2)
+            )
+        ).single()
+
+        assertFalse(result.completed)
+    }
+
+    @Test
+    fun rejectedUndoNoLongerOverridesAuthoritativeState() {
+        val authoritative = remote.copy(
+            completed = false,
+            updatedAt = 500
+        )
+
+        assertTrue(
+            reconcile(
+                remoteItems = listOf(authoritative),
+                pending = listOf(pendingUndo())
+            ).single().completed
+        )
+
+        assertEquals(
+            listOf(authoritative),
+            reconcile(
+                remoteItems = listOf(authoritative)
+            )
+        )
+    }
+
+    @Test
+    fun foreignAccountUndoDoesNotAffectLocalPresentation() {
+        assertEquals(
+            listOf(remote),
+            reconcile(
+                pending = listOf(
+                    pendingUndo().copy(
+                        accountId = "foreign"
+                    )
+                )
+            )
+        )
+    }
 }

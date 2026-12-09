@@ -1161,6 +1161,18 @@ private fun GoListGoApp(
                         Toast.LENGTH_LONG
                     ).show()
                 }
+            },
+            onUndoRejected = {
+                if (
+                    authRepository.currentUserId() ==
+                        accountId
+                ) {
+                    Toast.makeText(
+                        context,
+                        "Some items could not be restored because they have changed",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         ) {
             rebuildVisibleLists(

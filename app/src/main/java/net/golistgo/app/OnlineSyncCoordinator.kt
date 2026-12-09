@@ -165,12 +165,15 @@ internal class OnlineSyncCoordinator(
     suspend fun run(
         accountId: String,
         onReorderRejected: () -> Unit,
+        onUndoRejected: () -> Unit,
         publishChanges: suspend () -> Unit
     ) {
         var retryDelay = INITIAL_RETRY_DELAY
         var publicationPending = false
 
         val refreshCandidates = mutableSetOf<String>()
+        val rejectedUndoLists = mutableSetOf<String>()
+        var undoWarningPending = false
 
         while (
             currentCoroutineContext().isActive &&
@@ -183,6 +186,10 @@ internal class OnlineSyncCoordinator(
 
                 refreshCandidates.addAll(
                     delivery.acknowledgedLists
+                )
+
+                rejectedUndoLists.addAll(
+                    delivery.rejectedUndoLists
                 )
 
                 retryRequired = delivery.retryRequired
@@ -214,6 +221,7 @@ internal class OnlineSyncCoordinator(
                         ) == null
                     ) {
                         refreshCandidates.remove(listId)
+                        rejectedUndoLists.remove(listId)
                         publicationPending = true
                         continue
                     }
@@ -226,6 +234,17 @@ internal class OnlineSyncCoordinator(
                         )
 
                         refreshCandidates.remove(listId)
+
+                        if (
+                            rejectedUndoLists.remove(listId) &&
+                            dao.loadListAccountState(
+                                listId,
+                                accountId
+                            ) != null
+                        ) {
+                            undoWarningPending = true
+                        }
+
                         publicationPending = true
 
                     } catch (exception: CancellationException) {
@@ -249,6 +268,14 @@ internal class OnlineSyncCoordinator(
                 ) {
                     publishChanges()
                     publicationPending = false
+
+                    if (
+                        undoWarningPending &&
+                        accountAvailable(accountId)
+                    ) {
+                        undoWarningPending = false
+                        onUndoRejected()
+                    }
                 }
 
                 retryRequired =

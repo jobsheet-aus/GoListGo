@@ -48,6 +48,26 @@ internal class ItemOperationSender(
             sequence = operation.sequence
         )
 
-        return OperationDeliveryOutcome.ACKNOWLEDGED
+        return acknowledgedItemDeliveryOutcome(
+            operation,
+            outcome
+        )
+    }
+}
+
+internal fun acknowledgedItemDeliveryOutcome(
+    operation: PendingItemOperationEntity,
+    outcome: ItemOperationOutcome
+): OperationDeliveryOutcome {
+    check(outcome.acknowledged)
+
+    return if (
+        operation.kind ==
+            PendingItemOperationEntity.UNDO_COMPLETION &&
+        outcome == ItemOperationOutcome.OBSOLETE
+    ) {
+        OperationDeliveryOutcome.UNDO_REJECTED
+    } else {
+        OperationDeliveryOutcome.ACKNOWLEDGED
     }
 }

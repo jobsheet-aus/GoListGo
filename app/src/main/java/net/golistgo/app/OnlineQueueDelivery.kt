@@ -2,13 +2,15 @@ package net.golistgo.app
 
 internal enum class OperationDeliveryOutcome {
     ACKNOWLEDGED,
+    UNDO_REJECTED,
     RETRY,
     CONFLICT
 }
 
 internal data class QueueDeliveryResult(
     val acknowledgedLists: Set<String>,
-    val retryRequired: Boolean
+    val retryRequired: Boolean,
+    val rejectedUndoLists: Set<String> = emptySet()
 )
 
 /**
@@ -29,6 +31,7 @@ internal suspend fun deliverOnlineQueue(
 ): QueueDeliveryResult {
     val blockedLists = mutableSetOf<String>()
     val acknowledgedLists = mutableSetOf<String>()
+    val rejectedUndoLists = mutableSetOf<String>()
 
     var retryRequired = false
 
@@ -55,6 +58,11 @@ internal suspend fun deliverOnlineQueue(
                 acknowledgedLists.add(operation.listId)
             }
 
+            OperationDeliveryOutcome.UNDO_REJECTED -> {
+                acknowledgedLists.add(operation.listId)
+                rejectedUndoLists.add(operation.listId)
+            }
+
             OperationDeliveryOutcome.RETRY -> {
                 blockedLists.add(operation.listId)
                 retryRequired = true
@@ -68,7 +76,8 @@ internal suspend fun deliverOnlineQueue(
 
     return QueueDeliveryResult(
         acknowledgedLists = acknowledgedLists.toSet(),
-        retryRequired = retryRequired
+        retryRequired = retryRequired,
+        rejectedUndoLists = rejectedUndoLists.toSet()
     )
 }
 
