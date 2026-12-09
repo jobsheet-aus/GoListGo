@@ -2175,111 +2175,120 @@ private fun GoListGoApp(
                 val operationAccountId =
                     authRepository.currentUserId()
 
-                val affectedItems =
+                val affectedIds =
                     currentItems
                         ?.filter { it.completed }
-                        ?.toList()
+                        ?.map { it.id }
                         ?: emptyList()
 
-                if (affectedItems.isNotEmpty()) {
+                if (affectedIds.isNotEmpty()) {
                     val operationTime =
                         System.currentTimeMillis()
 
-                    affectedItems.forEach { item ->
-                        val index =
-                            currentItems?.indexOfFirst {
-                                it.id == item.id
-                            } ?: -1
-
-                        if (index >= 0) {
-                            val updatedItem =
-                                item.copy(
-                                    completed = false,
-                                    updatedAt = operationTime
-                                )
-
-                            currentItems?.set(
-                                index,
-                                updatedItem
+                    persistItemAction(
+                        operationAccountId,
+                        currentList
+                    ) {
+                        val changed =
+                            itemPersistence.setBulkCompletion(
+                                list = currentList,
+                                itemIds = affectedIds,
+                                completed = false,
+                                updatedAt = operationTime,
+                                accountId = operationAccountId
                             )
 
-                            persistItemAction(
-                                operationAccountId,
-                                currentList
-                            ) {
-                                itemPersistence.update(
-                                    list = currentList,
-                                    itemId = updatedItem.id,
-                                    changes = ItemChanges(
-                                        completed = false
-                                    ),
-                                    updatedAt = operationTime,
-                                    accountId = operationAccountId
-                                )
-                            }
-                        }
-                    }
-
-                    coroutineScope.launch {
-                        val result =
-                            snackbarHostState.showSnackbar(
-                                message = "All items unchecked",
-                                actionLabel = "Undo",
-                                duration = SnackbarDuration.Long
-                            )
-
-                        if (
-                            result ==
-                            SnackbarResult.ActionPerformed &&
-                            (
-                                currentList.onlineState == "LOCAL" ||
+                        val accountAvailable =
+                            currentList.onlineState == "LOCAL" ||
                                 authRepository.currentUserId() ==
                                     operationAccountId
-                            )
+
+                        if (
+                            changed.isNotEmpty() &&
+                            accountAvailable
                         ) {
-                            val undoTime =
-                                System.currentTimeMillis()
+                            rebuildVisibleLists(
+                                authRepository.currentUserId(),
+                                currentList.id
+                            )
 
-                            affectedItems.forEach { originalItem ->
-                                val index =
-                                    currentItems?.indexOfFirst {
-                                        it.id == originalItem.id
-                                    } ?: -1
+                            // Notify delivery immediately after
+                            // the local transaction commits.
+                            if (
+                                currentList.onlineState != "LOCAL"
+                            ) {
+                                onlineSyncCoordinator.request(
+                                    operationAccountId
+                                )
+                            }
 
-                                if (index >= 0) {
-                                    val currentItem =
-                                        currentItems?.getOrNull(index)
+                            val changedIds =
+                                changed.map { it.id }
 
-                                    if (
-                                        currentItem != null &&
-                                        !currentItem.completed &&
-                                        currentItem.updatedAt ==
-                                        operationTime
+                            coroutineScope.launch {
+                                val result =
+                                    snackbarHostState.showSnackbar(
+                                        message = "All items unchecked",
+                                        actionLabel = "Undo",
+                                        duration = SnackbarDuration.Long
+                                    )
+
+                                if (
+                                    result ==
+                                        SnackbarResult.ActionPerformed &&
+                                    (
+                                        currentList.onlineState ==
+                                            "LOCAL" ||
+                                        authRepository.currentUserId() ==
+                                            operationAccountId
+                                    )
+                                ) {
+                                    persistItemAction(
+                                        operationAccountId,
+                                        currentList
                                     ) {
-                                        val restoredItem =
-                                            currentItem.copy(
-                                                completed = true,
-                                                updatedAt = undoTime
-                                            )
+                                        val restored =
+                                            itemPersistence
+                                                .setBulkCompletion(
+                                                    list = currentList,
+                                                    itemIds = changedIds,
+                                                    completed = true,
+                                                    updatedAt =
+                                                        System.currentTimeMillis(),
+                                                    accountId =
+                                                        operationAccountId,
+                                                    expectedUpdatedAt =
+                                                        operationTime
+                                                )
 
-                                        currentItems?.set(
-                                            index,
-                                            restoredItem
-                                        )
-
-                                        persistItemAction(
-                                            operationAccountId,
-                                            currentList
+                                        if (
+                                            currentList.onlineState ==
+                                                "LOCAL" ||
+                                            authRepository.currentUserId() ==
+                                                operationAccountId
                                         ) {
-                                            itemPersistence.update(
-                                                list = currentList,
-                                                itemId = restoredItem.id,
-                                                changes = ItemChanges(
-                                                    completed = true
-                                                ),
-                                                updatedAt = undoTime,
-                                                accountId = operationAccountId
+                                            rebuildVisibleLists(
+                                                authRepository.currentUserId(),
+                                                currentList.id
                                             )
+
+                                            val message =
+                                                when (restored.size) {
+                                                    changedIds.size ->
+                                                        "Completion change undone"
+
+                                                    0 ->
+                                                        "Items have changed since the original operation"
+
+                                                    else ->
+                                                        "${restored.size} of ${changedIds.size} items restored"
+                                                }
+
+                                            Toast.makeText(
+                                                context,
+                                                message,
+                                                Toast.LENGTH_LONG
+                                            ).show()
                                         }
                                     }
                                 }

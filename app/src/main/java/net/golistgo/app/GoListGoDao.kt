@@ -550,6 +550,80 @@ interface GoListGoDao {
         return online
     }
 
+    @Transaction
+    suspend fun saveBulkCompletion(
+        listId: String,
+        accountId: String?,
+        itemIds: List<String>,
+        completed: Boolean,
+        updatedAt: Long,
+        expectedUpdatedAt: Long? = null
+    ): List<ItemEntity> {
+        if (accountId == null) {
+            check(loadList(listId)?.onlineState == "LOCAL") {
+                "List is no longer local"
+            }
+        } else {
+            check(
+                loadListAccountState(
+                    listId,
+                    accountId
+                ) != null
+            ) {
+                "List access withdrawn"
+            }
+        }
+
+        val changed = mutableListOf<ItemEntity>()
+
+        for (itemId in itemIds.distinct()) {
+            val current =
+                loadItem(listId, itemId) ?: continue
+
+            if (
+                current.deletedAt != null ||
+                current.completed == completed
+            ) {
+                continue
+            }
+
+            if (
+                expectedUpdatedAt != null &&
+                current.updatedAt != expectedUpdatedAt
+            ) {
+                continue
+            }
+
+            val changes = ItemChanges(
+                completed = completed
+            )
+
+            val updated =
+                if (accountId == null) {
+                    saveLocalItemChanges(
+                        listId,
+                        itemId,
+                        changes,
+                        updatedAt
+                    )
+                } else {
+                    saveOnlineItemChanges(
+                        accountId,
+                        listId,
+                        itemId,
+                        changes,
+                        updatedAt
+                    )
+                }
+
+            if (updated != null) {
+                changed.add(updated)
+            }
+        }
+
+        return changed
+    }
+
     suspend fun applyItemPositions(
         listId: String,
         positions: List<ItemPositionChange>,

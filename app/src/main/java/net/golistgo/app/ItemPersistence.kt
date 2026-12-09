@@ -93,6 +93,31 @@ internal class ItemPersistence(
         }
     }
 
+    suspend fun setBulkCompletion(
+        list: ListEntity,
+        itemIds: List<String>,
+        completed: Boolean,
+        updatedAt: Long,
+        accountId: String?,
+        expectedUpdatedAt: Long? = null
+    ): List<ItemEntity> {
+        val account =
+            if (list.onlineState == "LOCAL") {
+                null
+            } else {
+                requireAccount(accountId)
+            }
+
+        return dao.saveBulkCompletion(
+            listId = list.id,
+            accountId = account,
+            itemIds = itemIds,
+            completed = completed,
+            updatedAt = updatedAt,
+            expectedUpdatedAt = expectedUpdatedAt
+        )
+    }
+
     suspend fun reorder(
         list: ListEntity,
         positions: List<ItemPositionChange>,
