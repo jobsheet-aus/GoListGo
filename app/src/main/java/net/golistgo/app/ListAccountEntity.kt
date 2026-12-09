@@ -1,5 +1,6 @@
 package net.golistgo.app
 
+import androidx.room3.ColumnInfo
 import androidx.room3.Entity
 import androidx.room3.ForeignKey
 import androidx.room3.Index
@@ -26,5 +27,7 @@ import androidx.room3.Index
 data class ListAccountEntity(
     val listId: String,
     val accountId: String,
-    val onlineState: String
+    val onlineState: String,
+    @ColumnInfo(defaultValue = "0")
+    val snapshotVerified: Boolean = false
 )

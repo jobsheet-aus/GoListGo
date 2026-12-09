@@ -53,12 +53,22 @@ interface GoListGoDao {
         INSERT OR REPLACE INTO list_accounts (
             listId,
             accountId,
-            onlineState
+            onlineState,
+            snapshotVerified
         )
         VALUES (
             :listId,
             :accountId,
-            :onlineState
+            :onlineState,
+            COALESCE(
+                (
+                    SELECT snapshotVerified
+                    FROM list_accounts
+                    WHERE listId = :listId
+                      AND accountId = :accountId
+                ),
+                0
+            )
         )
         """
     )
@@ -81,6 +91,33 @@ interface GoListGoDao {
         listId: String,
         accountId: String
     ): String?
+
+    @Query(
+        """
+        SELECT snapshotVerified
+        FROM list_accounts
+        WHERE listId = :listId
+          AND accountId = :accountId
+        LIMIT 1
+        """
+    )
+    suspend fun loadSnapshotVerification(
+        listId: String,
+        accountId: String
+    ): Boolean?
+
+    @Query(
+        """
+        UPDATE list_accounts
+        SET snapshotVerified = 1
+        WHERE listId = :listId
+          AND accountId = :accountId
+        """
+    )
+    suspend fun markSnapshotVerified(
+        listId: String,
+        accountId: String
+    ): Int
 
     @Query(
         """
