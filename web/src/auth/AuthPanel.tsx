@@ -129,9 +129,9 @@ export function AuthPanel({
 
         <nav className="auth-footer" aria-label="GoListGo information">
           <a href="https://golistgo.net">Home</a>
-          <a href="https://golistgo.net/privacy.html">Privacy</a>
-          <a href="https://golistgo.net/terms.html">Terms</a>
-          <a href="https://golistgo.net/support.html">Support</a>
+          <a href="https://golistgo.net/privacy">Privacy</a>
+          <a href="https://golistgo.net/terms">Terms</a>
+          <a href="https://golistgo.net/support">Support</a>
         </nav>
       </section>
     </main>

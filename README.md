@@ -14,10 +14,10 @@ GoListGo is operated by 21 TWELVE CONSULTING PTY LTD
 
 - Product website: https://golistgo.net
 - Browser application: https://app.golistgo.net
-- Support: https://golistgo.net/support.html
-- Privacy Policy: https://golistgo.net/privacy.html
-- Terms of Use: https://golistgo.net/terms.html
-- Account deletion: https://golistgo.net/delete-account.html
+- Support: https://golistgo.net/support
+- Privacy Policy: https://golistgo.net/privacy
+- Terms of Use: https://golistgo.net/terms
+- Account deletion: https://golistgo.net/delete-account
 
 The browser application and public website are live.
 Browser production acceptance was completed on 5 December 2026.

@@ -626,16 +626,16 @@ Browser:
     https://app.golistgo.net
 
 Support:
-    https://golistgo.net/support.html
+    https://golistgo.net/support
 
 Privacy Policy:
-    https://golistgo.net/privacy.html
+    https://golistgo.net/privacy
 
 Terms of Use:
-    https://golistgo.net/terms.html
+    https://golistgo.net/terms
 
 Account deletion:
-    https://golistgo.net/delete-account.html
+    https://golistgo.net/delete-account
 
 Website source:
     golistgo-site/

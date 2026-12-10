@@ -58,10 +58,10 @@ def report(message):
 def public_url(path):
     relative = path.relative_to(ROOT).as_posix()
 
-    if relative == "index.html":
-        return ORIGIN + "/"
+    if path.name == "index.html":
+        return ORIGIN + "/" + relative.removesuffix("index.html")
 
-    return ORIGIN + "/" + relative
+    return ORIGIN + "/" + relative.removesuffix(".html")
 
 
 pages = {}
@@ -130,11 +130,35 @@ for path, parser in pages.items():
             continue
 
         if target.is_dir():
-            target = target / "index.html"
+            target = (target / "index.html").resolve()
+        elif not target.is_file():
+            candidate = target.with_name(
+                target.name + ".html"
+            ).resolve()
+
+            if candidate.is_file():
+                target = candidate
+
+        if not target.is_relative_to(ROOT.resolve()):
+            report(f"{relative}: invalid reference: {reference}")
+            continue
 
         if not target.is_file():
             report(f"{relative}: missing target: {reference}")
             continue
+
+        if target in pages:
+            expected_url = urlsplit(public_url(target))
+
+            if (
+                url.scheme != expected_url.scheme
+                or url.netloc.lower() != expected_url.netloc
+                or url.path != expected_url.path
+            ):
+                report(
+                    f"{relative}: non-canonical page reference: "
+                    f"{reference}"
+                )
 
         if url.fragment and target in pages:
             if unquote(url.fragment) not in pages[target].ids:

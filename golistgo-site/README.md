@@ -32,6 +32,23 @@ Open http://127.0.0.1:8766 in a browser.
 The website requires no build process, package installation or
 JavaScript runtime.
 
+## Public URL routing
+
+Cloudflare Pages serves public HTML pages using extensionless URLs.
+For example, `support.html` is served at `/support`.
+
+Canonical tags, internal navigation and sitemap entries must use
+the final public URLs rather than physical HTML filenames.
+
+Existing `.html` URLs remain accessible through permanent redirects.
+
+The website validator resolves extensionless routes to their
+corresponding local HTML files.
+
+Python's basic HTTP server does not reproduce Cloudflare Pages
+extensionless routing. For local preview, individual HTML files
+can be opened directly by filename.
+
 ## Validation
 
 From the repository root:
