@@ -1,388 +1,589 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+import { browserCors } from "../_shared/browserCors.ts";
+import { EMAIL_IDENTITY } from "../_shared/emailIdentity.ts";
+import { authorised } from "../_shared/secretAuth.ts";
+
 import {
-    type FirebaseServiceAccount,
-    decodeBase64Json,
-    createGoogleAccessToken,
-    sendFirebaseDataMessage,
+  createGoogleAccessToken,
+  decodeBase64Json,
+  isUnregisteredFirebaseDevice,
+  sendFirebaseDataMessage,
 } from "../_shared/firebase.ts";
 
-type PushOutboxRow = {
-    id: string;
-    notification_id: string;
-    recipient_user_id: string;
-    event_type: string;
-    list_id: string | null;
-    actor_user_id: string | null;
-    list_name: string;
-    actor_display_name: string;
-    attempt_count: number;
+export type NotificationJob = {
+  id: string;
+  notification_id: string;
+  recipient_user_id: string;
+  event_type: string;
+  list_id: string | null;
+  list_name: string;
+  actor_display_name: string;
+  claim_token: string;
+  attempt_count: number;
+  delivery_channel: "push" | "email" | null;
+  delivery_email: string | null;
 };
 
-type PushDevice = {
-    firebase_installation_id: string;
+export type DeliveryResult = {
+  outcome: "sent" | "retry" | "cancelled";
+  channel: "push" | "email" | null;
+  error: string | null;
 };
 
-async function sendPush(
-    serviceAccount: FirebaseServiceAccount,
-    accessToken: string,
+export type DeliveryDependencies = {
+  validate: (job: NotificationJob) => Promise<boolean>;
+  devices: (job: NotificationJob) => Promise<string[]>;
+  push: (
     fid: string,
-    row: PushOutboxRow,
-): Promise<void> {
-    await sendFirebaseDataMessage(
-        serviceAccount,
-        accessToken,
-        fid,
-        {
-            event_type: row.event_type,
-            recipient_user_id: row.recipient_user_id,
-            notification_id: row.notification_id,
-            list_id: row.list_id ?? "",
-            list_name: row.list_name,
-            actor_display_name: row.actor_display_name,
-        },
-    );
+    payload: Record<string, string>,
+  ) => Promise<void>;
+  prepareEmail: (
+    job: NotificationJob,
+  ) => Promise<string | null>;
+  email: (
+    job: NotificationJob,
+    address: string,
+  ) => Promise<void>;
+};
+
+const APP_URL = "https://app.golistgo.net/";
+
+function retry(error: string): DeliveryResult {
+  return {
+    outcome: "retry",
+    channel: null,
+    error,
+  };
 }
 
-Deno.serve(async (req: Request) => {
-    if (req.method !== "POST") {
-        return Response.json(
-            { error: "Method not allowed" },
-            { status: 405 }
-        );
+function cancelled(error: string): DeliveryResult {
+  return {
+    outcome: "cancelled",
+    channel: null,
+    error,
+  };
+}
+
+function sent(channel: "push" | "email"): DeliveryResult {
+  return {
+    outcome: "sent",
+    channel,
+    error: null,
+  };
+}
+
+export function buildPushPayload(
+  job: NotificationJob,
+): Record<string, string> {
+  return {
+    event_type: job.event_type,
+    recipient_user_id: job.recipient_user_id,
+    notification_id: job.notification_id,
+    list_id: job.list_id ?? "",
+    list_name: job.list_name,
+    actor_display_name: job.actor_display_name,
+  };
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+export function buildEmail(
+  job: NotificationJob,
+  address: string,
+) {
+  if (job.event_type !== "list_updated" || !job.list_id) {
+    throw new Error("Invalid list notification email");
+  }
+
+  const url = new URL("list", APP_URL);
+  url.searchParams.set("id", job.list_id);
+
+  const link = url.toString();
+
+  const message = `${job.actor_display_name} has notified you ` +
+    `of changes to ${job.list_name}.`;
+
+  const footer = "This is an automated notification. " +
+    "Please do not reply to this email.";
+
+  return {
+    ...EMAIL_IDENTITY,
+    to: [address],
+    subject: "A shared GoListGo list has been updated",
+    text: [
+      message,
+      "",
+      "Open your shared list:",
+      link,
+      "",
+      "Sign in to view the current list.",
+      "",
+      footer,
+    ].join("\n"),
+    html: `
+            <div style="font-family:Arial,sans-serif;color:#243746;max-width:560px;margin:auto;padding:24px">
+                <h1 style="color:#087ea4;font-size:26px">
+                    GoListGo
+                </h1>
+                <p>${escapeHtml(message)}</p>
+                <p style="margin:24px 0">
+                    <a href="${escapeHtml(link)}"
+                       style="display:inline-block;background:#087ea4;color:#fff;padding:12px 20px;text-decoration:none;border-radius:5px">
+                        Open shared list
+                    </a>
+                </p>
+                <p>Sign in to view the current list.</p>
+                <hr style="border:0;border-top:1px solid #e2e8f0">
+                <p style="font-size:12px;color:#64748b">
+                    ${footer}
+                </p>
+            </div>
+        `,
+  };
+}
+
+export async function sendNotificationEmail(
+  job: NotificationJob,
+  address: string,
+  apiKey: string,
+  request: typeof fetch = fetch,
+): Promise<void> {
+  const response = await request(
+    "https://api.resend.com/emails",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": `list-notification/${job.id}`,
+      },
+      body: JSON.stringify(buildEmail(job, address)),
+      signal: AbortSignal.timeout(10000),
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Email provider returned HTTP ${response.status}`,
+    );
+  }
+
+  const result = await response.json();
+
+  if (typeof result?.id !== "string" || !result.id) {
+    throw new Error("Email acceptance could not be confirmed");
+  }
+}
+
+async function deliverEmail(
+  job: NotificationJob,
+  deps: DeliveryDependencies,
+): Promise<DeliveryResult> {
+  const address = await deps.prepareEmail(job);
+
+  if (!address) {
+    return cancelled(
+      "Verified recipient email no longer available",
+    );
+  }
+
+  if (!await deps.validate(job)) {
+    return cancelled(
+      "Notification access no longer available",
+    );
+  }
+
+  await deps.email(job, address);
+
+  return sent("email");
+}
+
+export async function deliverJob(
+  job: NotificationJob,
+  deps: DeliveryDependencies,
+): Promise<DeliveryResult> {
+  try {
+    if (!await deps.validate(job)) {
+      return cancelled(
+        "Notification access no longer available",
+      );
     }
 
-    const supabaseUrl =
-        Deno.env.get("SUPABASE_URL");
-
-    const publishableKeysJson =
-        Deno.env.get(
-            "SUPABASE_PUBLISHABLE_KEYS"
-        );
-
-    const serviceRoleKey =
-        Deno.env.get(
-            "SUPABASE_SERVICE_ROLE_KEY"
-        );
-
-    const firebaseServiceAccountB64 =
-        Deno.env.get(
-            "FIREBASE_SERVICE_ACCOUNT_B64"
-        );
-
-    const authorization =
-        req.headers.get("Authorization");
-
-    if (
-        !supabaseUrl ||
-        !publishableKeysJson ||
-        !serviceRoleKey ||
-        !firebaseServiceAccountB64
-    ) {
-        return Response.json(
-            { error: "Server configuration error" },
-            { status: 500 }
-        );
+    // Once bound, email delivery remains authoritative.
+    if (job.delivery_channel === "email") {
+      return await deliverEmail(job, deps);
     }
 
-    if (!authorization) {
-        return Response.json(
-            { error: "Authentication required" },
-            { status: 401 }
-        );
+    const devices = [
+      ...new Set(await deps.devices(job)),
+    ];
+
+    const payload = buildPushPayload(job);
+
+    let accepted = false;
+    let ambiguous = false;
+    let accessLost = false;
+
+    // Each device is independently evaluated.
+    for (const fid of devices) {
+      if (!await deps.validate(job)) {
+        accessLost = true;
+        break;
+      }
+
+      try {
+        await deps.push(fid, payload);
+        accepted = true;
+      } catch (error) {
+        if (!isUnregisteredFirebaseDevice(error)) {
+          ambiguous = true;
+        }
+      }
     }
 
-    try {
-        /*
-         * Require a genuine signed-in GoListGo user to nudge the worker.
-         * The caller receives no outbox contents or FIDs.
-         */
-        const publishableKeys =
-            JSON.parse(
-                publishableKeysJson
-            );
+    // One successful device submission completes the job.
+    if (accepted) {
+      return sent("push");
+    }
 
-        const publishableKey =
-            publishableKeys.default;
+    if (accessLost) {
+      return cancelled(
+        "Notification access no longer available",
+      );
+    }
 
-        if (!publishableKey) {
+    if (ambiguous) {
+      return retry("Push delivery could not be confirmed");
+    }
+
+    // Existing invitation notifications remain push-only.
+    if (job.event_type !== "list_updated") {
+      return retry("No usable push devices");
+    }
+
+    // An earlier worker might have submitted a push before
+    // losing its connection or terminating. Do not switch
+    // channels automatically after an uncertain earlier attempt.
+    if (job.attempt_count > 1) {
+      return retry("Earlier push delivery remains unresolved");
+    }
+
+    // No devices, or every device was definitively unregistered.
+    return await deliverEmail(job, deps);
+  } catch {
+    return retry("Notification delivery could not be completed");
+  }
+}
+
+export async function handleRequest(
+  req: Request,
+): Promise<Response> {
+  const { headers, allowed } = browserCors(req);
+
+  function respond(body: object, status = 200) {
+    return Response.json(body, { status, headers });
+  }
+
+  if (!allowed) {
+    return respond({ error: "Origin not allowed" }, 403);
+  }
+
+  if (req.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers });
+  }
+
+  if (req.method !== "POST") {
+    return respond({ error: "Method not allowed" }, 405);
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    return respond(
+      { error: "Server configuration error" },
+      500,
+    );
+  }
+
+  const authOptions = {
+    persistSession: false,
+    autoRefreshToken: false,
+  };
+
+  try {
+    // Scheduled worker requests use a dedicated server secret.
+    // Existing Android and browser callers use a verified session.
+    const workerSecret = Deno.env.get("NOTIFICATION_WORKER_SECRET");
+
+    const workerAuthorised = Boolean(
+      workerSecret &&
+        await authorised(
+          req.headers.get("X-Worker-Secret"),
+          workerSecret,
+        ),
+    );
+
+    if (!workerAuthorised) {
+      const authorization = req.headers.get("Authorization");
+
+      if (!authorization) {
+        return respond(
+          { error: "Authentication required" },
+          401,
+        );
+      }
+
+      const publishableKeys = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+
+      const publishableKey = publishableKeys
+        ? JSON.parse(publishableKeys).default
+        : null;
+
+      if (!publishableKey) {
+        return respond(
+          { error: "Server configuration error" },
+          500,
+        );
+      }
+
+      const userClient = createClient(
+        supabaseUrl,
+        publishableKey,
+        {
+          auth: authOptions,
+          global: {
+            headers: {
+              Authorization: authorization,
+            },
+          },
+        },
+      );
+
+      const {
+        data: { user },
+        error,
+      } = await userClient.auth.getUser();
+
+      if (error || !user) {
+        return respond(
+          { error: "Authentication required" },
+          401,
+        );
+      }
+    }
+
+    const admin = createClient(
+      supabaseUrl,
+      serviceRoleKey,
+      { auth: authOptions },
+    ).schema("jsimplelist");
+
+    // Firebase credentials are resolved only when needed.
+    // Email-only recipients do not depend on Firebase OAuth.
+    let firebaseAccount: ReturnType<typeof decodeBase64Json> | undefined;
+
+    let firebaseToken: string | undefined;
+
+    const deps: DeliveryDependencies = {
+      validate: async (job) => {
+        const { data, error } = await admin.rpc(
+          "validate_notification_delivery",
+          {
+            p_job_id: job.id,
+            p_delivery_token: job.claim_token,
+          },
+        );
+
+        if (error) throw error;
+
+        return data === true;
+      },
+
+      devices: async (job) => {
+        const { data, error } = await admin
+          .from("push_devices")
+          .select("firebase_installation_id")
+          .eq("user_id", job.recipient_user_id);
+
+        if (error) throw error;
+
+        return (data ?? []).map(
+          (device) => device.firebase_installation_id,
+        );
+      },
+
+      push: async (fid, payload) => {
+        if (!firebaseAccount) {
+          const encoded = Deno.env.get(
+            "FIREBASE_SERVICE_ACCOUNT_B64",
+          );
+
+          if (!encoded) {
             throw new Error(
-                "Publishable key unavailable"
+              "Firebase configuration unavailable",
             );
+          }
+
+          firebaseAccount = decodeBase64Json(encoded);
         }
 
-        const userClient =
-            createClient(
-                supabaseUrl,
-                publishableKey,
-                {
-                    global: {
-                        headers: {
-                            Authorization:
-                                authorization,
-                        },
-                    },
-                    auth: {
-                        persistSession: false,
-                        autoRefreshToken: false,
-                    },
-                }
-            );
-
-        const {
-            data: { user },
-            error: userError,
-        } =
-            await userClient.auth.getUser();
-
-        if (userError || !user) {
-            return Response.json(
-                { error: "Authentication required" },
-                { status: 401 }
-            );
+        if (!firebaseToken) {
+          firebaseToken = await createGoogleAccessToken(
+            firebaseAccount,
+          );
         }
 
-        const adminClient =
-            createClient(
-                supabaseUrl,
-                serviceRoleKey,
-                {
-                    auth: {
-                        persistSession: false,
-                        autoRefreshToken: false,
-                    },
-                }
-            );
+        await sendFirebaseDataMessage(
+          firebaseAccount,
+          firebaseToken,
+          fid,
+          payload,
+        );
+      },
 
-        const {
-            data: pendingRows,
-            error: pendingError,
-        } =
-            await adminClient
-                .schema("jsimplelist")
-                .from("push_outbox")
-                .select(
-                    "id,notification_id,recipient_user_id,event_type,list_id,actor_user_id,list_name,actor_display_name,attempt_count"
-                )
-                .is("sent_at", null)
-                .lte(
-                    "next_attempt_at",
-                    new Date().toISOString()
-                )
-                .order(
-                    "created_at",
-                    { ascending: true }
-                )
-                .limit(20);
-
-        if (pendingError) {
-            throw pendingError;
-        }
-
-        const rows =
-            (pendingRows ?? []) as PushOutboxRow[];
-
-        if (rows.length === 0) {
-            return Response.json(
-                {
-                    processed: 0,
-                    sent: 0,
-                    failed: 0,
-                },
-                { status: 200 }
-            );
-        }
-
-        const serviceAccount =
-            decodeBase64Json(
-                firebaseServiceAccountB64
-            );
-
-        const accessToken =
-            await createGoogleAccessToken(
-                serviceAccount
-            );
-
-        let sent = 0;
-        let failed = 0;
-
-        for (const row of rows) {
-            const attemptTime =
-                new Date().toISOString();
-
-            try {
-                const {
-                    data: devices,
-                    error: deviceError,
-                } =
-                    await adminClient
-                        .schema("jsimplelist")
-                        .from("push_devices")
-                        .select(
-                            "firebase_installation_id"
-                        )
-                        .eq(
-                            "user_id",
-                            row.recipient_user_id
-                        );
-
-                if (deviceError) {
-                    throw deviceError;
-                }
-
-                const targets =
-                    (devices ?? []) as PushDevice[];
-
-                if (targets.length === 0) {
-                    throw new Error(
-                        "Recipient has no registered push device"
-                    );
-                }
-
-                let successfulTargets = 0;
-
-                for (const target of targets) {
-                    try {
-                        await sendPush(
-                            serviceAccount,
-                            accessToken,
-                            target.firebase_installation_id,
-                            row
-                        );
-
-                        successfulTargets += 1;
-                    } catch (targetError) {
-                        console.error(
-                            "GoListGo outbox target failed",
-                            targetError
-                        );
-                    }
-                }
-
-                if (successfulTargets === 0) {
-                    throw new Error(
-                        "FCM failed for all registered devices"
-                    );
-                }
-
-                const {
-                    error: updateError,
-                } =
-                    await adminClient
-                        .schema("jsimplelist")
-                        .from("push_outbox")
-                        .update({
-                            attempt_count:
-                                row.attempt_count + 1,
-
-                            last_attempt_at:
-                                attemptTime,
-
-                            sent_at:
-                                attemptTime,
-
-                            last_error:
-                                null,
-                        })
-                        .eq(
-                            "id",
-                            row.id
-                        )
-                        .is(
-                            "sent_at",
-                            null
-                        );
-
-                if (updateError) {
-                    throw updateError;
-                }
-
-                sent += 1;
-            } catch (error) {
-                failed += 1;
-
-                const message =
-                    error instanceof Error
-                        ? error.message
-                        : String(error);
-
-                console.error(
-                    "GoListGo outbox delivery failed",
-                    {
-                        outboxId:
-                            row.id,
-
-                        error:
-                            message,
-                    }
-                );
-
-                const nextAttempt =
-                    new Date(
-                        Date.now() +
-                        5 * 60 * 1000
-                    ).toISOString();
-
-                await adminClient
-                    .schema("jsimplelist")
-                    .from("push_outbox")
-                    .update({
-                        attempt_count:
-                            row.attempt_count + 1,
-
-                        last_attempt_at:
-                            attemptTime,
-
-                        next_attempt_at:
-                            nextAttempt,
-
-                        last_error:
-                            message.slice(0, 2000),
-                    })
-                    .eq(
-                        "id",
-                        row.id
-                    )
-                    .is(
-                        "sent_at",
-                        null
-                    );
-            }
-        }
-
-        console.log(
-            "GoListGo push outbox processed",
-            {
-                processed:
-                    rows.length,
-
-                sent,
-                failed,
-            }
+      prepareEmail: async (job) => {
+        const { data, error } = await admin.rpc(
+          "prepare_notification_email",
+          {
+            p_job_id: job.id,
+            p_delivery_token: job.claim_token,
+          },
         );
 
-        return Response.json(
-            {
-                processed:
-                    rows.length,
+        if (error) throw error;
 
-                sent,
-                failed,
-            },
-            { status: 200 }
+        return typeof data === "string" ? data : null;
+      },
+
+      email: async (job, address) => {
+        const apiKey = Deno.env.get("RESEND_API_KEY");
+
+        if (!apiKey) {
+          throw new Error(
+            "Email configuration unavailable",
+          );
+        }
+
+        await sendNotificationEmail(
+          job,
+          address,
+          apiKey,
         );
-    } catch (error) {
+      },
+    };
+
+    let processed = 0;
+    let sentCount = 0;
+    let failed = 0;
+    let cancelledCount = 0;
+    let unconfirmed = 0;
+
+    // Bound the work started during a single invocation.
+    const deadline = Date.now() + 20000;
+
+    while (processed < 20 && Date.now() < deadline) {
+      const { data, error } = await admin.rpc(
+        "claim_notification_delivery",
+      );
+
+      if (error || !Array.isArray(data)) {
+        throw new Error(
+          "Could not claim notification delivery",
+        );
+      }
+
+      if (data.length === 0) break;
+
+      const job = data[0] as NotificationJob;
+
+      processed += 1;
+
+      const result = await deliverJob(job, deps);
+
+      try {
+        const { data: recorded, error: finishError } = await admin.rpc(
+          "finish_notification_delivery",
+          {
+            p_job_id: job.id,
+            p_delivery_token: job.claim_token,
+            p_outcome: result.outcome,
+            p_channel: result.channel,
+            p_error: result.error,
+          },
+        );
+
+        if (finishError || recorded !== true) {
+          throw new Error(
+            "Delivery claim no longer available",
+          );
+        }
+
+        switch (result.outcome) {
+          case "sent":
+            sentCount += 1;
+            break;
+
+          case "retry":
+            failed += 1;
+            break;
+
+          case "cancelled":
+            cancelledCount += 1;
+            break;
+        }
+      } catch {
+        unconfirmed += 1;
+
         console.error(
-            "GoListGo push outbox worker failed",
-            error
+          "Notification outcome could not be recorded",
+          job.id,
         );
-
-        return Response.json(
-            {
-                error:
-                    "Could not process push outbox",
-            },
-            { status: 500 }
-        );
+      }
     }
-});
+
+    // Do not expose other users' delivery activity to clients.
+    if (!workerAuthorised) {
+      return respond({ accepted: true });
+    }
+
+    const result = {
+      processed,
+      sent: sentCount,
+      failed,
+      cancelled: cancelledCount,
+      unconfirmed,
+    };
+
+    if (processed > 0) {
+      console.log(
+        "GoListGo notification outbox processed",
+        result,
+      );
+    }
+
+    return respond(
+      result,
+      unconfirmed > 0 ? 503 : 200,
+    );
+  } catch {
+    console.error("Notification outbox worker failed");
+
+    return respond(
+      { error: "Could not process notification outbox" },
+      500,
+    );
+  }
+}
+
+if (import.meta.main) {
+  Deno.serve(handleRequest);
+}
