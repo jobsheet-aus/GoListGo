@@ -210,6 +210,8 @@ export async function deliverJob(
   job: NotificationJob,
   deps: DeliveryDependencies,
 ): Promise<DeliveryResult> {
+  let accepted = false;
+
   try {
     if (!await deps.validate(job)) {
       return cancelled(
@@ -228,7 +230,6 @@ export async function deliverJob(
 
     const payload = buildPushPayload(job);
 
-    let accepted = false;
     let ambiguous = false;
     let accessLost = false;
 
@@ -279,12 +280,19 @@ export async function deliverJob(
     // No devices, or every device was definitively unregistered.
     return await deliverEmail(job, deps);
   } catch {
+    if (accepted) {
+      return sent("push");
+    }
+
     return retry("Notification delivery could not be completed");
   }
 }
 
 export async function handleRequest(
   req: Request,
+  environment: (name: string) => string | undefined = (name) =>
+    Deno.env.get(name),
+  request: typeof fetch = fetch,
 ): Promise<Response> {
   const { headers, allowed } = browserCors(req);
 
@@ -304,8 +312,8 @@ export async function handleRequest(
     return respond({ error: "Method not allowed" }, 405);
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const supabaseUrl = environment("SUPABASE_URL");
+  const serviceRoleKey = environment("SUPABASE_SERVICE_ROLE_KEY");
 
   if (!supabaseUrl || !serviceRoleKey) {
     return respond(
@@ -322,7 +330,7 @@ export async function handleRequest(
   try {
     // Scheduled worker requests use a dedicated server secret.
     // Existing Android and browser callers use a verified session.
-    const workerSecret = Deno.env.get("NOTIFICATION_WORKER_SECRET");
+    const workerSecret = environment("NOTIFICATION_WORKER_SECRET");
 
     const workerAuthorised = Boolean(
       workerSecret &&
@@ -335,14 +343,16 @@ export async function handleRequest(
     if (!workerAuthorised) {
       const authorization = req.headers.get("Authorization");
 
-      if (!authorization) {
+      const bearer = authorization?.match(/^Bearer ([^\s]+)$/i);
+
+      if (!bearer) {
         return respond(
           { error: "Authentication required" },
           401,
         );
       }
 
-      const publishableKeys = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
+      const publishableKeys = environment("SUPABASE_PUBLISHABLE_KEYS");
 
       const publishableKey = publishableKeys
         ? JSON.parse(publishableKeys).default
@@ -361,9 +371,7 @@ export async function handleRequest(
         {
           auth: authOptions,
           global: {
-            headers: {
-              Authorization: authorization,
-            },
+            fetch: request,
           },
         },
       );
@@ -371,7 +379,7 @@ export async function handleRequest(
       const {
         data: { user },
         error,
-      } = await userClient.auth.getUser();
+      } = await userClient.auth.getUser(bearer[1]);
 
       if (error || !user) {
         return respond(
@@ -384,7 +392,10 @@ export async function handleRequest(
     const admin = createClient(
       supabaseUrl,
       serviceRoleKey,
-      { auth: authOptions },
+      {
+        auth: authOptions,
+        global: { fetch: request },
+      },
     ).schema("jsimplelist");
 
     // Firebase credentials are resolved only when needed.
@@ -423,7 +434,7 @@ export async function handleRequest(
 
       push: async (fid, payload) => {
         if (!firebaseAccount) {
-          const encoded = Deno.env.get(
+          const encoded = environment(
             "FIREBASE_SERVICE_ACCOUNT_B64",
           );
 
@@ -465,7 +476,7 @@ export async function handleRequest(
       },
 
       email: async (job, address) => {
-        const apiKey = Deno.env.get("RESEND_API_KEY");
+        const apiKey = environment("RESEND_API_KEY");
 
         if (!apiKey) {
           throw new Error(
@@ -585,5 +596,5 @@ export async function handleRequest(
 }
 
 if (import.meta.main) {
-  Deno.serve(handleRequest);
+  Deno.serve((req) => handleRequest(req));
 }
