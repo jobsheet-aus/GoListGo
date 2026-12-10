@@ -4,7 +4,7 @@ project_id = "GoListGo"
 verify_jwt = true
 
 [functions.send-push-outbox]
-verify_jwt = true
+verify_jwt = false
 
 [functions.delete-account]
 verify_jwt = true
