@@ -118,12 +118,65 @@ class GoListGoFirebaseMessagingService :
                     recipientUserId = recipientUserId
                 )
 
+            SharingNotificationManager.EVENT_LIST_UPDATED ->
+                handleListUpdatedPush(
+                    data = data,
+                    recipientUserId = recipientUserId
+                )
+
             else ->
                 Log.i(
                     "GoListGoPush",
                     "Ignoring unsupported push event"
                 )
         }
+    }
+
+    private fun handleListUpdatedPush(
+        data: Map<String, String>,
+        recipientUserId: String
+    ) {
+        val notificationId =
+            data["notification_id"]
+                ?.trim()
+                .orEmpty()
+
+        val listId =
+            data["list_id"]
+                ?.trim()
+                .orEmpty()
+
+        val listName =
+            data["list_name"]
+                ?.trim()
+                .orEmpty()
+
+        val actorDisplayName =
+            data["actor_display_name"]
+                ?.trim()
+                .orEmpty()
+
+        if (
+            notificationId.isEmpty() ||
+            listId.isEmpty() ||
+            listName.isEmpty() ||
+            actorDisplayName.isEmpty()
+        ) {
+            Log.w(
+                "GoListGoPush",
+                "Ignoring incomplete list update push"
+            )
+            return
+        }
+
+        SharingNotificationManager(applicationContext)
+            .showListUpdated(
+                notificationId = notificationId,
+                recipientUserId = recipientUserId,
+                listId = listId,
+                listName = listName,
+                actorDisplayName = actorDisplayName
+            )
     }
 
     private fun handleInvitationPush(

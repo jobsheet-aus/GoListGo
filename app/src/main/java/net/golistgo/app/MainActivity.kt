@@ -183,7 +183,9 @@ class MainActivity : ComponentActivity() {
             eventType !=
                 SharingNotificationManager.EVENT_INVITATION_ACCEPTED &&
             eventType !=
-                SharingNotificationManager.EVENT_INVITATION_DECLINED
+                SharingNotificationManager.EVENT_INVITATION_DECLINED &&
+            eventType !=
+                SharingNotificationManager.EVENT_LIST_UPDATED
         ) {
             return
         }
@@ -572,6 +574,8 @@ private fun GoListGoApp(
         )
     }
 
+    var showListSelector by remember { mutableStateOf(true) }
+
     LaunchedEffect(
         sharingNotificationRoute,
         activeListRestored,
@@ -589,9 +593,13 @@ private fun GoListGoApp(
 
         invitationNavigation.updateAccount(accountId)
 
-        // Consume before dispatch. Recreation must not replay
-        // a notification that has already selected its destination.
-        onConsumeNotificationRoute()
+        // List update navigation requires asynchronous
+        // access verification before the route is consumed.
+        if (route.eventType !=
+            SharingNotificationManager.EVENT_LIST_UPDATED
+        ) {
+            onConsumeNotificationRoute()
+        }
 
         if (accountId == null ||
             accountId != route.recipientUserId
@@ -600,6 +608,7 @@ private fun GoListGoApp(
                 "GoListGoPush",
                 "Ignoring notification route for inactive account"
             )
+            onConsumeNotificationRoute()
             return@LaunchedEffect
         }
 
@@ -612,6 +621,110 @@ private fun GoListGoApp(
                     accountId,
                     invitationId
                 )
+            }
+
+            SharingNotificationManager.EVENT_LIST_UPDATED -> {
+                try {
+                    ApplicationItemTransactions.executor
+                        .barrier()
+                        .await()
+
+                    check(
+                        authRepository.currentUserId() == accountId
+                    )
+
+                    refreshVisibleListSet(route.listId)
+
+                    check(
+                        authRepository.currentUserId() == accountId
+                    )
+
+                    check(
+                        dao.loadListAccountState(
+                            route.listId,
+                            accountId
+                        ) != null
+                    ) {
+                        "List access unavailable"
+                    }
+
+                    // General discovery tolerates individual
+                    // content refresh failures. Notification
+                    // navigation requires explicit verification.
+                    val snapshot =
+                        listSyncRepository.refreshList(
+                            listId = route.listId,
+                            dao = dao,
+                            accountId = accountId
+                        )
+
+                    check(
+                        authRepository.currentUserId() == accountId
+                    )
+
+                    ApplicationItemTransactions.executor
+                        .barrier()
+                        .await()
+
+                    rebuildVisibleLists(accountId)
+
+                    check(
+                        authRepository.currentUserId() == accountId
+                    )
+
+                    check(snapshot.state == "active") {
+                        "List access unavailable"
+                    }
+
+                    val targetIndex = lists.indexOfFirst {
+                        it.id == route.listId &&
+                            it.onlineState != "LOCAL"
+                    }
+
+                    if (
+                        targetIndex >= 0 &&
+                        dao.loadListAccountState(
+                            route.listId,
+                            accountId
+                        ) != null &&
+                        authRepository.currentUserId() == accountId
+                    ) {
+                        val verifiedIndex = lists.indexOfFirst {
+                            it.id == route.listId &&
+                                it.onlineState != "LOCAL" &&
+                                listWorkspace.contentsAvailable(it)
+                        }
+
+                        if (verifiedIndex >= 0) {
+                            invitationNavigation.closeWorkspace()
+                            showListSelector = false
+
+                            pagerState.requestScrollToPage(
+                                verifiedIndex
+                            )
+                        } else {
+                            error("List contents unavailable")
+                        }
+                    } else {
+                        error("List access unavailable")
+                    }
+
+                } catch (exception: CancellationException) {
+                    throw exception
+
+                } catch (exception: Exception) {
+                    if (
+                        authRepository.currentUserId() == accountId
+                    ) {
+                        Toast.makeText(
+                            context,
+                            "Could not open the shared list",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+
+                onConsumeNotificationRoute()
             }
 
             SharingNotificationManager.EVENT_INVITATION_ACCEPTED,
@@ -732,7 +845,6 @@ private fun GoListGoApp(
     var deletingOnlineAccount by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
 
-    var showListSelector by remember { mutableStateOf(true) }
     var refreshingListId by remember { mutableStateOf<String?>(null) }
     var refreshingListSet by remember { mutableStateOf(false) }
     var showNewListDialog by remember { mutableStateOf(false) }
@@ -862,6 +974,139 @@ private fun GoListGoApp(
             )
 
             false
+        }
+    }
+
+    var notifyingListId by remember(authState.userId) {
+        mutableStateOf<String?>(null)
+    }
+
+    val notificationRequestIds = remember(authState.userId) {
+        mutableMapOf<String, String>()
+    }
+
+    fun notifyListMembers(listId: String) {
+        val accountId =
+            authRepository.currentUserId() ?: return
+
+        if (
+            notifyingListId != null ||
+            lists.none {
+                it.id == listId &&
+                    it.onlineState != "LOCAL"
+            }
+        ) return
+
+        if (!profileController.isReady(accountId)) {
+            showListSharing = true
+            return
+        }
+
+        val requestId = notificationRequestIds.getOrPut(
+            listId
+        ) {
+            java.util.UUID.randomUUID().toString()
+        }
+
+        notifyingListId = listId
+
+        coroutineScope.launch {
+            try {
+                val synchronised =
+                    onlineSyncCoordinator.awaitListSynchronisation(
+                        accountId,
+                        listId
+                    )
+
+                if (
+                    authRepository.currentUserId() != accountId
+                ) return@launch
+
+                if (!synchronised) {
+                    Toast.makeText(
+                        context,
+                        "Synchronise your list before notifying members",
+                        Toast.LENGTH_LONG
+                    ).show()
+
+                    return@launch
+                }
+
+                val result =
+                    sharingRepository.notifyListMembers(
+                        accountId = accountId,
+                        listId = listId,
+                        requestId = requestId
+                    )
+
+                if (
+                    authRepository.currentUserId() != accountId
+                ) return@launch
+
+                val message = when (result.status) {
+                    "queued", "already_queued" -> {
+                        val count = result.recipientCount
+
+                        if (count == 1) {
+                            "Notification queued for 1 member"
+                        } else {
+                            "Notification queued for $count members"
+                        }
+                    }
+
+                    "no_recipients" ->
+                        "There are no other members to notify"
+
+                    else ->
+                        error("Unrecognised notification outcome")
+                }
+
+                notificationRequestIds.remove(listId)
+
+                Toast.makeText(
+                    context,
+                    message,
+                    Toast.LENGTH_LONG
+                ).show()
+
+                // The server has already queued the notification.
+                // Worker invocation is supplementary to scheduling.
+                if (result.recipientCount > 0) {
+                    try {
+                        pushOutboxRepository.processPending()
+
+                    } catch (exception: CancellationException) {
+                        throw exception
+
+                    } catch (exception: Exception) {
+                        Log.w(
+                            "GoListGoPush",
+                            "Immediate notification delivery unavailable"
+                        )
+                    }
+                }
+
+            } catch (exception: CancellationException) {
+                throw exception
+
+            } catch (exception: Exception) {
+                if (
+                    authRepository.currentUserId() == accountId
+                ) {
+                    Toast.makeText(
+                        context,
+                        "Could not confirm notification request. Retry to check",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+
+            } finally {
+                if (
+                    authRepository.currentUserId() == accountId
+                ) {
+                    notifyingListId = null
+                }
+            }
         }
     }
 
@@ -2681,6 +2926,41 @@ private fun GoListGoApp(
                                 },
                                 modifier = Modifier.height(52.dp)
                             )
+                            if (currentList.onlineState != "LOCAL") {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (
+                                                notifyingListId ==
+                                                    currentList.id
+                                            ) {
+                                                "Notifying..."
+                                            } else {
+                                                "Notify members"
+                                            },
+                                            fontSize = 16.sp
+                                        )
+                                    },
+                                    enabled = notifyingListId == null,
+                                    onClick = {
+                                        openListMenuId = null
+                                        notifyListMembers(currentList.id)
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(
+                                                R.drawable.ic_action_share
+                                            ),
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .width(20.dp)
+                                                .height(20.dp)
+                                        )
+                                    },
+                                    modifier = Modifier.height(52.dp)
+                                )
+                            }
+
                             DropdownMenuItem(
                                 text = {
                                     Text(

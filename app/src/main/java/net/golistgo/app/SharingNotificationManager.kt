@@ -39,6 +39,9 @@ class SharingNotificationManager(
 
         const val EVENT_INVITATION_DECLINED =
             "invitation_declined"
+
+        const val EVENT_LIST_UPDATED =
+            "list_updated"
     }
 
     fun createChannel() {
@@ -110,6 +113,23 @@ class SharingNotificationManager(
             listId = listId,
             message =
                 "$actorDisplayName declined your invitation to $listName"
+        )
+    }
+
+    fun showListUpdated(
+        notificationId: String,
+        recipientUserId: String,
+        listId: String,
+        listName: String,
+        actorDisplayName: String
+    ) {
+        showMessage(
+            notificationId = notificationId,
+            eventType = EVENT_LIST_UPDATED,
+            recipientUserId = recipientUserId,
+            listId = listId,
+            message =
+                "$actorDisplayName notified you of changes to $listName"
         )
     }
 

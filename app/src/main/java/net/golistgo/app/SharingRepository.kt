@@ -114,6 +114,16 @@ private data class OwnerMemberEmailRow(
     val email: String?
 )
 
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
+@Serializable
+internal data class ListNotificationResult(
+    val status: String,
+
+    @SerialName("recipient_count")
+    val recipientCount: Int
+)
+
 class SharingRepository(
     private val profileRepository: ProfileRepository,
     private val client: SupabaseClient = GoListGoSupabase.client
@@ -122,6 +132,27 @@ class SharingRepository(
         check(client.auth.currentSessionOrNull()?.user?.id == accountId) {
             "Account changed"
         }
+    }
+
+    internal suspend fun notifyListMembers(
+        accountId: String,
+        listId: String,
+        requestId: String
+    ): ListNotificationResult {
+        requireCurrentAccount(accountId)
+
+        val result = client.postgrest.rpc(
+            function = "notify_list_members",
+            parameters = buildJsonObject {
+                put("target_account_id", accountId)
+                put("target_list_id", listId)
+                put("target_request_id", requestId)
+            }
+        ).decodeAs<ListNotificationResult>()
+
+        requireCurrentAccount(accountId)
+
+        return result
     }
 
     suspend fun cancelInvitation(

@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -147,6 +148,53 @@ internal class OnlineSyncCoordinator(
                 rejectedUndoLists = rejectedUndoLists
             )
         }
+
+    /**
+     * Wait for the target list's outstanding operations
+     * to be delivered and reconciled by the existing worker.
+     *
+     * A notification must not overtake local changes.
+     */
+    suspend fun awaitListSynchronisation(
+        accountId: String,
+        listId: String
+    ): Boolean {
+        if (!accountAvailable(accountId)) return false
+
+        return withTimeoutOrNull(
+            NOTIFICATION_SYNC_TIMEOUT
+        ) {
+            ApplicationItemTransactions.executor
+                .barrier()
+                .await()
+
+            request(accountId)
+
+            while (accountAvailable(accountId)) {
+                val ready =
+                    OnlineSyncBoundary.mutex.withLock {
+                        accountAvailable(accountId) &&
+                            dao.loadListAccountState(
+                                listId,
+                                accountId
+                            ) != null &&
+                            dao.loadOnlineOperationQueue(
+                                accountId
+                            ).none {
+                                it.listId == listId
+                            }
+                    }
+
+                if (ready) {
+                    return@withTimeoutOrNull true
+                }
+
+                delay(250)
+            }
+
+            false
+        } ?: false
+    }
 
     private suspend fun deliverReference(
         reference: OnlineOperationReference
@@ -354,6 +402,8 @@ internal class OnlineSyncCoordinator(
     }
 
     companion object {
+        private const val NOTIFICATION_SYNC_TIMEOUT = 30_000L
+
         private const val INITIAL_RETRY_DELAY = 2_000L
         private const val MAX_RETRY_DELAY = 60_000L
     }

@@ -115,7 +115,7 @@ begin
     -- consume the notification allowance.
 
     result := jsimplelist.notify_list_members(
-        private_list_id,
+        auth.uid(), private_list_id,
         gen_random_uuid()
     );
 
@@ -141,7 +141,7 @@ begin
     -- members other than the sender.
 
     result := jsimplelist.notify_list_members(
-        shared_list_id,
+        auth.uid(), shared_list_id,
         owner_request_id
     );
 
@@ -205,7 +205,7 @@ begin
     -- create additional notifications.
 
     result := jsimplelist.notify_list_members(
-        shared_list_id,
+        auth.uid(), shared_list_id,
         owner_request_id
     );
 
@@ -243,7 +243,7 @@ begin
 
     begin
         perform jsimplelist.notify_list_members(
-            shared_list_id,
+            auth.uid(), shared_list_id,
             gen_random_uuid()
         );
     exception when others then
@@ -273,7 +273,7 @@ begin
     );
 
     result := jsimplelist.notify_list_members(
-        shared_list_id,
+        auth.uid(), shared_list_id,
         member_request_id
     );
 
@@ -308,7 +308,7 @@ begin
 
     begin
         perform jsimplelist.notify_list_members(
-            shared_list_id,
+            auth.uid(), shared_list_id,
             owner_request_id
         );
     exception when others then
@@ -346,7 +346,7 @@ begin
 
         begin
             perform jsimplelist.notify_list_members(
-                shared_list_id,
+                auth.uid(), shared_list_id,
                 gen_random_uuid()
             );
         exception when others then
@@ -383,7 +383,7 @@ begin
 
     begin
         perform jsimplelist.notify_list_members(
-            shared_list_id,
+            auth.uid(), shared_list_id,
             gen_random_uuid()
         );
     exception when others then
@@ -473,7 +473,7 @@ begin
 
     begin
         perform jsimplelist.notify_list_members(
-            shared_list_id,
+            auth.uid(), shared_list_id,
             gen_random_uuid()
         );
     exception when others then
@@ -495,7 +495,7 @@ begin
 
     if has_function_privilege(
         'anon',
-        'jsimplelist.notify_list_members(uuid,uuid)',
+        'jsimplelist.notify_list_members(uuid,uuid,uuid)',
         'EXECUTE'
     ) then
         raise exception 'Anonymous notification execution permitted';
@@ -503,7 +503,7 @@ begin
 
     if not has_function_privilege(
         'authenticated',
-        'jsimplelist.notify_list_members(uuid,uuid)',
+        'jsimplelist.notify_list_members(uuid,uuid,uuid)',
         'EXECUTE'
     ) then
         raise exception 'Authenticated notification execution unavailable';

@@ -82,7 +82,7 @@ begin
 
 
     result := jsimplelist.notify_list_members(
-        shared_list_id,
+        auth.uid(), shared_list_id,
         gen_random_uuid()
     );
 
@@ -315,7 +315,7 @@ begin
 
 
     perform jsimplelist.notify_list_members(
-        shared_list_id,
+        auth.uid(), shared_list_id,
         gen_random_uuid()
     );
 
@@ -378,7 +378,7 @@ begin
 
 
     perform jsimplelist.notify_list_members(
-        shared_list_id,
+        auth.uid(), shared_list_id,
         gen_random_uuid()
     );
 
@@ -428,7 +428,7 @@ begin
 
 
     perform jsimplelist.notify_list_members(
-        shared_list_id,
+        auth.uid(), shared_list_id,
         gen_random_uuid()
     );
 
