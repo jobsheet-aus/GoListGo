@@ -125,7 +125,11 @@ export function useOnlineLists(
   }, [accountId, reconcileAccount, setMessage])
 
   const openOnlineList = useCallback(
-    async (listId: string, refreshOnly = false) => {
+    async (
+      listId: string,
+      refreshOnly = false,
+      onVerified?: () => void,
+    ) => {
       if (!accountId || accountRef.current !== accountId) return
       if (refreshOnly && selectedListRef.current !== listId) return
       if (accessibleIds.current && !accessibleIds.current.has(listId)) return
@@ -164,6 +168,7 @@ export function useOnlineLists(
       if (accessibleIds.current && !accessibleIds.current.has(listId)) return
       setMessage(null)
       setSelectedSnapshot(snapshot)
+      onVerified?.()
     },
     [accountId, closeOnlineList, loadOnlineLists, setMessage],
   )

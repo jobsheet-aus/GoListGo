@@ -1,5 +1,5 @@
 import { feedback, type FeedbackMessage } from './feedback'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AuthPanel } from './auth/AuthPanel'
 import * as mutations from './lists/mutations'
 import { createMutationGate, normaliseQuantity } from './lists/mutationSupport'
@@ -11,6 +11,11 @@ import { MyLists } from './lists/MyLists'
 import { PendingInvitations } from './sharing/PendingInvitations'
 import { useInvitations } from './sharing/useInvitations'
 import { readInvitationLink } from './sharing/invitationLink'
+import { readListNotificationLink } from './sharing/listNotificationLink'
+import {
+  notifyListMembers,
+  processNotificationDelivery,
+} from './sharing/listNotificationApi'
 import { OwnerSharing } from './sharing/OwnerSharing'
 import { BlockedSenders } from './sharing/BlockedSenders'
 import { AccountSettings } from './auth/AccountSettings'
@@ -34,6 +39,31 @@ function App() {
   const [invitationLink, setInvitationLink] = useState(() =>
     readInvitationLink(window.location.pathname, window.location.search))
 
+  const [listNotificationLink, setListNotificationLink] = useState(() =>
+    readListNotificationLink(
+      window.location.pathname,
+      window.location.search,
+    ))
+
+  const [listLinkRetry, setListLinkRetry] = useState(0)
+
+  const dismissListNotificationLink = useCallback(() => {
+    setListNotificationLink(null)
+
+    if (
+      readListNotificationLink(
+        window.location.pathname,
+        window.location.search,
+      )
+    ) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        '/',
+      )
+    }
+  }, [])
+
   function dismissInvitationLink() {
     setInvitationLink(null)
     window.history.replaceState(window.history.state, '', '/')
@@ -49,6 +79,7 @@ function App() {
   const [editListName, setEditListName] = useState('')
   const [mutationBusy, setMutationBusy] = useState(false)
   const mutationGate = useRef(createMutationGate())
+  const notificationRequestIds = useRef(new Map<string, string>())
   const [creatingList, setCreatingList] = useState(false)
   const [newListName, setNewListName] = useState('')
   const [newListKind, setNewListKind] = useState(DEFAULT_LIST_KIND)
@@ -77,6 +108,7 @@ function App() {
   }, [])
 
   const resetAccountUi = useCallback(() => {
+    notificationRequestIds.current.clear()
     setInvitationView(null)
     setSupportOpen(false)
     setAccountSettingsOpen(false)
@@ -111,6 +143,63 @@ function App() {
     getAccountGeneration,
     isCurrentAccount,
   )
+
+  const linkAccountId = session?.user.id ?? null
+
+  useEffect(() => {
+    const listId = listNotificationLink?.id
+
+    if (
+      !authReady ||
+      !linkAccountId ||
+      !listId ||
+      busy ||
+      profileSetup.status !== 'ready'
+    ) return
+
+    const generation = getAccountGeneration()
+    let cancelled = false
+
+    const current = () =>
+      !cancelled &&
+      isCurrentAccount(linkAccountId, generation)
+
+    void (async () => {
+      await loadOnlineLists(linkAccountId)
+
+      if (!current()) return
+
+      await openOnlineList(listId, false, () => {
+        if (current()) {
+          dismissListNotificationLink()
+        }
+      })
+    })().catch(() => {
+      if (current()) {
+        setMessage(feedback(
+          'Could not open the shared list',
+          'warning',
+        ))
+      }
+    })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    authReady,
+    busy,
+    linkAccountId,
+    accountEpoch,
+    listNotificationLink,
+    listLinkRetry,
+    profileSetup.status,
+    getAccountGeneration,
+    isCurrentAccount,
+    loadOnlineLists,
+    openOnlineList,
+    dismissListNotificationLink,
+  ])
 
   // One write at a time in the current view; navigation invalidates its UI result.
   async function runMutation(
@@ -147,6 +236,110 @@ function App() {
       if (gate.release(ticket) && isCurrentAccount(account, generation)) {
         setMutationBusy(false)
         setListCreating(false)
+      }
+    }
+  }
+
+  async function notifyCurrentListMembers() {
+    const list = selectedSnapshot?.list
+
+    if (
+      !session ||
+      !list ||
+      busy ||
+      snapshotLoading ||
+      editingListName ||
+      editingItemId !== null ||
+      mutationGate.current.isBusy()
+    ) return
+
+    const accountId = session.user.id
+    const generation = getAccountGeneration()
+
+    if (!isCurrentAccount(accountId, generation)) return
+
+    const gate = mutationGate.current
+
+    if (gate.hasOutstanding()) {
+      setMessage(feedback(
+        'Wait for outstanding changes to finish before notifying members',
+        'warning',
+      ))
+      return
+    }
+
+    const ticket = gate.acquire()
+
+    if (!ticket) return
+
+    const isCurrent = () =>
+      gate.isCurrent(ticket) &&
+      isCurrentAccount(accountId, generation)
+
+    const key = `${accountId}:${list.id}`
+
+    let requestId = notificationRequestIds.current.get(key)
+
+    if (!requestId) {
+      requestId = crypto.randomUUID()
+      notificationRequestIds.current.set(key, requestId)
+    }
+
+    setMutationBusy(true)
+    setMessage(null)
+
+    try {
+      const result = await notifyListMembers(
+        accountId,
+        list.id,
+        requestId,
+      )
+
+      if (isCurrentAccount(accountId, generation)) {
+        notificationRequestIds.current.delete(key)
+      }
+
+      if (isCurrent()) {
+        if (result.status === 'no_recipients') {
+          setMessage(feedback(
+            'There are no other members to notify',
+            'warning',
+          ))
+        } else {
+          const count = result.recipient_count
+
+          setMessage(feedback(
+            `Notification queued for ${count} ${count === 1 ? 'member' : 'members'}`,
+            'success',
+          ))
+        }
+      }
+
+      if (
+        result.recipient_count > 0 &&
+        isCurrentAccount(accountId, generation)
+      ) {
+        // Delivery scheduling remains authoritative.
+        // Failure to invoke the worker does not undo submission.
+        void processNotificationDelivery().catch(() => {
+          console.warn('Immediate notification delivery unavailable')
+        })
+      }
+    } catch (error) {
+      if (isCurrent()) {
+        setMessage(feedback(
+          error instanceof Error
+            ? error.message
+            : 'Could not confirm notification request. Retry to check',
+          'warning',
+        ))
+      }
+    } finally {
+      if (
+        gate.release(ticket) &&
+        isCurrentAccount(accountId, generation)
+      ) {
+        setMutationBusy(false)
       }
     }
   }
@@ -587,6 +780,7 @@ function App() {
   )
 
   const showInvitations =
+    !listNotificationLink &&
     hasInvitationContent &&
     invitationView !== false &&
     !selectedSnapshot?.list &&
@@ -679,6 +873,7 @@ function App() {
         startEditingListName={startEditingListName}
         closeOnlineList={closeOnlineList}
         onSharing={isOwner ? () => setSharingOpen(true) : undefined}
+        onNotifyMembers={notifyCurrentListMembers}
         onDeleteList={isOwner ? deleteOnlineList : undefined}
         onLeave={onlineLists.some(entry => entry.id === list.id && entry.role === 'member')
           ? leaveOnlineList : undefined}
@@ -718,6 +913,7 @@ function App() {
   }
 
   function showMyLists() {
+    dismissListNotificationLink()
     setInvitationView(false)
     setSupportOpen(false)
     setAccountSettingsOpen(false)
@@ -821,6 +1017,7 @@ function App() {
         reorderPersonalLists={reorderPersonalLists}
         snapshotLoading={snapshotLoading || mutationBusy || busy}
         openOnlineList={async id => {
+          dismissListNotificationLink()
           setInvitationView(false)
           setSupportOpen(false)
           setAccountSettingsOpen(false)
@@ -835,10 +1032,39 @@ function App() {
         </aside>
         <div className="workspace-content" role="region" aria-label="Working area">
           {workspace ?? (
+            listNotificationLink ? (
+              <div className="workspace-empty">
+                <h1>Shared list</h1>
+                <p>{
+                  !listNotificationLink.id
+                    ? 'This list link is invalid'
+                    : listsLoading || snapshotLoading
+                      ? 'Opening shared list'
+                      : 'Could not open this list. Check that you are signed in with the correct account'
+                }</p>
+                {listNotificationLink.id && (
+                  <button
+                    type="button"
+                    disabled={listsLoading || snapshotLoading || busy}
+                    onClick={() => setListLinkRetry(value => value + 1)}
+                  >
+                    Retry
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={dismissListNotificationLink}
+                >
+                  Dismiss
+                </button>
+              </div>
+            ) : (
             <div className="workspace-empty">
               <h1>My lists</h1>
               <p>{listsLoading ? 'Loading lists' : onlineLists.length ? 'Select a list to get started' : 'Create a list to get started'}</p>
             </div>
+            )
           )}
         </div>
       </div>

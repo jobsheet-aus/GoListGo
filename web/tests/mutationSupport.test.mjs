@@ -34,3 +34,66 @@ test('navigation invalidates old results without releasing a newer operation', (
   assert.equal(gate.isCurrent(second), true)
   assert.equal(gate.release(second), true)
 })
+
+
+test('navigation preserves outstanding network operations', () => {
+  const gate = createMutationGate()
+
+  assert.equal(gate.hasOutstanding(), false)
+
+  const first = gate.acquire()
+
+  assert.ok(first)
+  assert.equal(gate.hasOutstanding(), true)
+
+  gate.invalidate()
+
+  assert.equal(gate.isBusy(), false)
+  assert.equal(gate.isCurrent(first), false)
+  assert.equal(gate.hasOutstanding(), true)
+
+  assert.equal(gate.release(first), false)
+  assert.equal(gate.hasOutstanding(), false)
+})
+
+test('all outstanding operations must finish before notification submission', () => {
+  const gate = createMutationGate()
+
+  const first = gate.acquire()
+  gate.invalidate()
+
+  const second = gate.acquire()
+  gate.invalidate()
+
+  const third = gate.acquire()
+
+  assert.equal(gate.hasOutstanding(), true)
+
+  assert.equal(gate.release(second), false)
+  assert.equal(gate.hasOutstanding(), true)
+  assert.equal(gate.isCurrent(third), true)
+
+  assert.equal(gate.release(third), true)
+  assert.equal(gate.isBusy(), false)
+  assert.equal(gate.hasOutstanding(), true)
+
+  assert.equal(gate.release(first), false)
+  assert.equal(gate.hasOutstanding(), false)
+})
+
+test('releasing an obsolete ticket cannot affect a current operation', () => {
+  const gate = createMutationGate()
+
+  const first = gate.acquire()
+
+  assert.equal(gate.release(first), true)
+
+  const second = gate.acquire()
+
+  assert.equal(gate.release(first), false)
+  assert.equal(gate.hasOutstanding(), true)
+  assert.equal(gate.isCurrent(second), true)
+
+  assert.equal(gate.release(second), true)
+  assert.equal(gate.hasOutstanding(), false)
+})

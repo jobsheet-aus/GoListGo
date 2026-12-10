@@ -20,6 +20,7 @@ type OpenListProps = {
   startEditingListName: () => void
   closeOnlineList: () => void
   onSharing?: () => void
+  onNotifyMembers: () => Promise<void>
   onDeleteList?: () => Promise<void>
   onLeave?: () => Promise<void>
   addOnlineItem: () => Promise<void>
@@ -63,6 +64,7 @@ export function OpenList({
   startEditingListName,
   closeOnlineList,
   onSharing,
+  onNotifyMembers,
   onDeleteList,
   onLeave,
   addOnlineItem,
@@ -216,6 +218,10 @@ export function OpenList({
                   label: 'Sharing',
                   onSelect: onSharing,
                 }] : []),
+                {
+                  label: 'Notify members',
+                  onSelect: () => void onNotifyMembers(),
+                },
                 ...(canRenameList ? [{
                   label: 'Rename list',
                   onSelect: startEditingListName,
