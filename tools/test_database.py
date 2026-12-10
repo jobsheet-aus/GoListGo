@@ -827,6 +827,300 @@ def test_concurrent_support_retries():
         ))
 
 
+
+def test_concurrent_notifications():
+    """Verify notification submission and delivery under concurrency."""
+    import json
+    from threading import Barrier
+    from concurrent.futures import ThreadPoolExecutor
+
+    args = [
+        'psql', '-X', '-w', '-h', HOST, '-p', PORT,
+        '-U', 'postgres', '-d', DB,
+        '-v', 'ON_ERROR_STOP=1', '-Atq',
+    ]
+
+    owner, member = (str(uuid.uuid4()) for _ in range(2))
+
+    def identity(user):
+        claims = json.dumps({
+            'sub': user,
+            'email': user + '@example.invalid',
+        })
+
+        return (
+            "SET ROLE authenticated; "
+            f"SET request.jwt.claims = '{claims}'; "
+        )
+
+    def race(statements):
+        barrier = Barrier(len(statements))
+
+        def execute(statement):
+            barrier.wait(timeout=10)
+
+            return subprocess.run(
+                args + ['-c', statement],
+                env=ENV,
+                text=True,
+                capture_output=True,
+                timeout=30,
+            )
+
+        with ThreadPoolExecutor(
+            max_workers=len(statements)
+        ) as pool:
+            futures = [
+                pool.submit(execute, statement)
+                for statement in statements
+            ]
+
+            return [
+                future.result(timeout=35)
+                for future in futures
+            ]
+
+    def create_shared_list():
+        list_id = str(uuid.uuid4())
+
+        sql(DB, query=identity(owner) + (
+            "SELECT jsimplelist.create_online_list_atomic("
+            f"'{list_id}','Notification race','TODO',0,"
+            f"now(),now(),'[]'::jsonb,'{uuid.uuid4()}');"
+        ))
+
+        invitation = sql(
+            DB,
+            query=identity(owner) + (
+                "SELECT jsimplelist.test_create_invitation("
+                f"'{list_id}','{member}@example.invalid');"
+            ),
+            capture=True,
+        ).strip()
+
+        uuid.UUID(invitation)
+
+        sql(DB, query=identity(member) + (
+            "SELECT jsimplelist.accept_list_invitation("
+            f"'{invitation}');"
+        ))
+
+        return list_id
+
+    def request(list_id, request_id):
+        return identity(owner) + (
+            "SELECT jsimplelist.notify_list_members("
+            f"'{owner}','{list_id}','{request_id}');"
+        )
+
+    def queued_jobs(list_id):
+        return json.loads(sql(
+            DB,
+            query=(
+                "SELECT coalesce(jsonb_agg(id), '[]'::jsonb) "
+                "FROM jsimplelist.push_outbox "
+                f"WHERE list_id='{list_id}' "
+                "AND event_type='list_updated';"
+            ),
+            capture=True,
+        ).strip())
+
+    sql(DB, query=(
+        "INSERT INTO auth.users(id,email,email_confirmed_at) VALUES "
+        f"('{owner}','{owner}@example.invalid',now()),"
+        f"('{member}','{member}@example.invalid',now());"
+    ))
+
+    # Fixtures are removed with the disposable database.
+    first_list = create_shared_list()
+    second_list = create_shared_list()
+
+    # Identical submissions must return the same logical
+    # acknowledgement without generating duplicate jobs.
+
+    request_id = str(uuid.uuid4())
+    statement = request(first_list, request_id)
+
+    results = race([statement, statement])
+
+    if any(result.returncode for result in results):
+        raise RuntimeError(
+            f'Concurrent identical notification failed: {results}'
+        )
+
+    acknowledgements = [
+        json.loads(result.stdout.strip())
+        for result in results
+    ]
+
+    statuses = sorted(
+        result['status']
+        for result in acknowledgements
+    )
+
+    if statuses != ['already_queued', 'queued']:
+        raise RuntimeError(
+            f'Incorrect notification acknowledgement: {statuses}'
+        )
+
+    if any(
+        result['recipient_count'] != 1
+        for result in acknowledgements
+    ):
+        raise RuntimeError(
+            'Concurrent notification recipient count is incorrect'
+        )
+
+    first_jobs = queued_jobs(first_list)
+
+    if len(first_jobs) != 1:
+        raise RuntimeError(
+            'Concurrent identical submissions duplicated delivery'
+        )
+
+    print(
+        'PASS: concurrent notification idempotency',
+        flush=True,
+    )
+
+    # Different request identities must not bypass the
+    # database-defined sender/list cooldown.
+
+    results = race([
+        request(second_list, str(uuid.uuid4())),
+        request(second_list, str(uuid.uuid4())),
+    ])
+
+    successful = [
+        result for result in results
+        if result.returncode == 0
+    ]
+
+    rejected = [
+        result for result in results
+        if result.returncode != 0
+    ]
+
+    if len(successful) != 1 or len(rejected) != 1:
+        raise RuntimeError(
+            f'Concurrent notification cooldown failed: {results}'
+        )
+
+    if 'wait' not in rejected[0].stderr.lower():
+        raise RuntimeError(
+            'Unexpected notification rejection: '
+            + rejected[0].stderr
+        )
+
+    acknowledgement = json.loads(
+        successful[0].stdout.strip()
+    )
+
+    if (
+        acknowledgement['status'] != 'queued'
+        or acknowledgement['recipient_count'] != 1
+    ):
+        raise RuntimeError(
+            'Incorrect concurrent notification acknowledgement'
+        )
+
+    second_jobs = queued_jobs(second_list)
+
+    if len(second_jobs) != 1:
+        raise RuntimeError(
+            'Concurrent distinct submissions duplicated delivery'
+        )
+
+    print(
+        'PASS: concurrent notification cooldown',
+        flush=True,
+    )
+
+    # Membership setup also generates invitation notifications.
+    # Exclude those fixture jobs from this delivery-specific test.
+    # This is privileged fixture preparation in a disposable DB.
+
+    sql(DB, query=(
+        "UPDATE jsimplelist.push_outbox "
+        "SET cancelled_at=now() "
+        f"WHERE list_id IN ('{first_list}','{second_list}') "
+        "AND event_type <> 'list_updated' "
+        "AND sent_at IS NULL "
+        "AND cancelled_at IS NULL;"
+    ))
+
+    expected = set(first_jobs + second_jobs)
+
+    claim = (
+        "SET ROLE service_role; "
+        "SELECT coalesce(jsonb_agg(j), '[]'::jsonb) "
+        "FROM jsimplelist.claim_notification_delivery() j;"
+    )
+
+    results = race([claim, claim])
+
+    if any(result.returncode for result in results):
+        raise RuntimeError(
+            f'Concurrent delivery claim failed: {results}'
+        )
+
+    jobs = [
+        job
+        for result in results
+        for job in json.loads(result.stdout.strip())
+    ]
+
+    ids = [job['id'] for job in jobs]
+
+    if len(ids) != len(set(ids)):
+        raise RuntimeError(
+            'Competing workers claimed duplicate notifications'
+        )
+
+    if set(ids) != expected:
+        raise RuntimeError(
+            f'Incorrect notification claims: {ids}'
+        )
+
+    for job in jobs:
+        job_id = str(uuid.UUID(job['id']))
+        token = str(uuid.UUID(job['claim_token']))
+
+        result = sql(
+            DB,
+            query=(
+                "SET ROLE service_role; "
+                "SELECT jsimplelist.finish_notification_delivery("
+                f"'{job_id}','{token}','sent','push',NULL);"
+            ),
+            capture=True,
+        ).strip()
+
+        if result != 't':
+            raise RuntimeError(
+                'Valid notification claim could not be completed'
+            )
+
+    # Completed jobs must not subsequently be reclaimed.
+
+    remaining = json.loads(sql(
+        DB,
+        query=claim,
+        capture=True,
+    ).strip())
+
+    if remaining:
+        raise RuntimeError(
+            'Completed notification jobs remained claimable'
+        )
+
+    print(
+        'PASS: concurrent notification delivery claims',
+        flush=True,
+    )
+
+
+
 def main():
     # Never run against the ordinary development server or an arbitrary PG target.
     path = sql('postgres', query='SHOW data_directory', capture=True).strip()
@@ -853,6 +1147,10 @@ def main():
 
         # Membership fixtures are independent of email delivery limits.
         sql(DB, query=INVITATION_TEST_HELPER)
+
+        # Exercise notification claims before other regression
+        # fixtures populate the global delivery queue.
+        test_concurrent_notifications()
 
         for file in tests:
             print(f'Running {file.name}', flush=True)
