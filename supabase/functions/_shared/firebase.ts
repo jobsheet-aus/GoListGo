@@ -155,6 +155,7 @@ export async function createGoogleAccessToken(
                         "urn:ietf:params:oauth:grant-type:jwt-bearer",
                     assertion: jwt,
                 }),
+                signal: AbortSignal.timeout(10000),
             }
         );
 
@@ -183,6 +184,25 @@ export async function createGoogleAccessToken(
     return tokenJson.access_token;
 }
 
+export class FirebaseDeliveryError extends Error {
+    constructor(
+        public readonly status: number,
+        public readonly unregistered: boolean,
+    ) {
+        super(`FCM send failed: HTTP ${status}`);
+        this.name = "FirebaseDeliveryError";
+    }
+}
+
+
+export function isUnregisteredFirebaseDevice(
+    error: unknown,
+): boolean {
+    return error instanceof FirebaseDeliveryError
+        && error.unregistered;
+}
+
+
 export async function sendFirebaseDataMessage(
     serviceAccount: FirebaseServiceAccount,
     accessToken: string,
@@ -208,12 +228,32 @@ export async function sendFirebaseDataMessage(
                     },
                 },
             }),
+            signal: AbortSignal.timeout(10000),
         },
     );
 
     if (!response.ok) {
-        throw new Error(
-            `FCM send failed: HTTP ${response.status}`,
+        const result = await response.json()
+            .catch(() => null);
+
+        const details = result?.error?.details;
+
+        const unregistered =
+            response.status === 404
+            && Array.isArray(details)
+            && details.some(
+                (detail: {
+                    "@type"?: string;
+                    errorCode?: string;
+                }) =>
+                    detail?.["@type"] ===
+                        "type.googleapis.com/google.firebase.fcm.v1.FcmError"
+                    && detail.errorCode === "UNREGISTERED",
+            );
+
+        throw new FirebaseDeliveryError(
+            response.status,
+            unregistered,
         );
     }
 }

@@ -2,6 +2,8 @@ import {
     decodeBase64Json,
     createGoogleAccessToken,
     sendFirebaseDataMessage,
+    FirebaseDeliveryError,
+    isUnregisteredFirebaseDevice,
 } from "./firebase.ts";
 
 function assert(
@@ -323,3 +325,209 @@ Deno.test("Firebase reports failed delivery without exposing response contents",
         globalThis.fetch = originalFetch;
     }
 });
+
+Deno.test(
+    "Firebase distinguishes permanent device failure from other errors",
+    async () => {
+        const originalFetch = globalThis.fetch;
+
+        const permanentDetails = [{
+            "@type":
+                "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+            errorCode: "UNREGISTERED",
+        }];
+
+        const cases = [
+            {
+                status: 404,
+                body: {
+                    error: {
+                        details: permanentDetails,
+                    },
+                },
+                unregistered: true,
+            },
+            {
+                status: 404,
+                body: {
+                    error: {
+                        status: "NOT_FOUND",
+                    },
+                },
+                unregistered: false,
+            },
+            {
+                status: 400,
+                body: {
+                    error: {
+                        status: "INVALID_ARGUMENT",
+                    },
+                },
+                unregistered: false,
+            },
+            {
+                status: 503,
+                body: {
+                    error: {
+                        status: "UNAVAILABLE",
+                    },
+                },
+                unregistered: false,
+            },
+            {
+                status: 429,
+                body: {
+                    error: {
+                        status: "RESOURCE_EXHAUSTED",
+                    },
+                },
+                unregistered: false,
+            },
+            {
+                status: 401,
+                body: {
+                    error: {
+                        status: "UNAUTHENTICATED",
+                    },
+                },
+                unregistered: false,
+            },
+            {
+                status: 503,
+                body: {
+                    error: {
+                        details: permanentDetails,
+                    },
+                },
+                unregistered: false,
+            },
+        ];
+
+        try {
+            for (const scenario of cases) {
+                globalThis.fetch = async () =>
+                    Response.json(
+                        scenario.body,
+                        { status: scenario.status },
+                    );
+
+                let failure: unknown;
+
+                try {
+                    await sendFirebaseDataMessage(
+                        testAccount,
+                        "test-access-token",
+                        "test-installation-id",
+                        { event_type: "list_updated" },
+                    );
+                } catch (error) {
+                    failure = error;
+                }
+
+                assert(
+                    failure instanceof FirebaseDeliveryError,
+                    "Structured Firebase failure missing",
+                );
+
+                equal(
+                    failure.status,
+                    scenario.status,
+                );
+
+                equal(
+                    isUnregisteredFirebaseDevice(failure),
+                    scenario.unregistered,
+                );
+
+                equal(
+                    failure.message,
+                    `FCM send failed: HTTP ${scenario.status}`,
+                );
+            }
+        } finally {
+            globalThis.fetch = originalFetch;
+        }
+    },
+);
+
+
+Deno.test(
+    "Firebase does not classify network failures as permanent device failures",
+    async () => {
+        const originalFetch = globalThis.fetch;
+
+        try {
+            globalThis.fetch = async () => {
+                throw new TypeError("Network unavailable");
+            };
+
+            let failure: unknown;
+
+            try {
+                await sendFirebaseDataMessage(
+                    testAccount,
+                    "test-access-token",
+                    "test-installation-id",
+                    { event_type: "list_updated" },
+                );
+            } catch (error) {
+                failure = error;
+            }
+
+            assert(
+                failure instanceof Error,
+                "Network failure was not propagated",
+            );
+
+            equal(
+                isUnregisteredFirebaseDevice(failure),
+                false,
+            );
+        } finally {
+            globalThis.fetch = originalFetch;
+        }
+    },
+);
+
+
+Deno.test(
+    "Firebase handles non-JSON provider errors conservatively",
+    async () => {
+        const originalFetch = globalThis.fetch;
+
+        try {
+            globalThis.fetch = async () =>
+                new Response(
+                    "Provider unavailable",
+                    { status: 503 },
+                );
+
+            let failure: unknown;
+
+            try {
+                await sendFirebaseDataMessage(
+                    testAccount,
+                    "test-access-token",
+                    "test-installation-id",
+                    { event_type: "list_updated" },
+                );
+            } catch (error) {
+                failure = error;
+            }
+
+            assert(
+                failure instanceof FirebaseDeliveryError,
+                "Structured provider failure missing",
+            );
+
+            equal(failure.status, 503);
+
+            equal(
+                isUnregisteredFirebaseDevice(failure),
+                false,
+            );
+        } finally {
+            globalThis.fetch = originalFetch;
+        }
+    },
+);
