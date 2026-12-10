@@ -254,6 +254,32 @@ interface GoListGoDao {
     }
 
     @Transaction
+    suspend fun loadAvailableItems(
+        listId: String,
+        accountId: String?
+    ): List<ItemEntity>? {
+        val list = loadList(listId)
+            ?: return null
+
+        if (list.onlineState != "LOCAL") {
+            if (
+                accountId == null ||
+                loadSnapshotVerification(
+                    listId,
+                    accountId
+                ) != true
+            ) {
+                return null
+            }
+        }
+
+        return loadEffectiveItems(
+            listId,
+            accountId
+        )
+    }
+
+    @Transaction
     suspend fun loadEffectiveItem(
         listId: String,
         accountId: String?,

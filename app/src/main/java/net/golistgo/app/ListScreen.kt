@@ -1,4 +1,5 @@
 package net.golistgo.app
+import androidx.compose.ui.text.style.TextAlign
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -77,6 +78,7 @@ import java.util.UUID
 
 @Composable
 internal fun ListScreen(
+    contentsAvailable: Boolean,
     listId: String,
     kind: ListKind,
     onlineState: String,
@@ -103,6 +105,40 @@ internal fun ListScreen(
     onItemDeleted: (ItemEntity) -> Unit
 
 ) {
+    if (!contentsAvailable) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment =
+                    Alignment.CenterHorizontally,
+                verticalArrangement =
+                    Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = if (isRefreshing) {
+                        "Synchronising list contents"
+                    } else {
+                        "List contents require synchronisation"
+                    },
+                    textAlign = TextAlign.Center
+                )
+
+                TextButton(
+                    onClick = onRefresh,
+                    enabled = !isRefreshing
+                ) {
+                    Text("Synchronise")
+                }
+            }
+        }
+
+        return
+    }
+
     var creatorProfiles by remember {
         mutableStateOf<Map<String, Profile>>(emptyMap())
     }

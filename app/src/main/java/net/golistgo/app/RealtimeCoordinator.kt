@@ -169,7 +169,7 @@ internal class RealtimeCoordinator(
 
                         val refreshedList = dao.loadList(listId)
                         val refreshedItems =
-                            dao.loadEffectiveItems(
+                            dao.loadAvailableItems(
                                 listId,
                                 accountId
                             )

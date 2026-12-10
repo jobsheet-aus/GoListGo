@@ -35,6 +35,13 @@ internal class ListWorkspace(
     private val mutableItemsByList =
         mutableStateMapOf<String, SnapshotStateList<ItemEntity>>()
 
+    private val availableOnlineLists =
+        mutableStateMapOf<String, Boolean>()
+
+    fun contentsAvailable(list: ListEntity): Boolean =
+        list.onlineState == "LOCAL" ||
+            availableOnlineLists[list.id] == true
+
     val lists: List<ListEntity>
         get() = mutableLists
 
@@ -77,7 +84,7 @@ internal class ListWorkspace(
 
     private data class LoadedLists(
         val lists: List<ListEntity>,
-        val items: Map<String, List<ItemEntity>>
+        val items: Map<String, List<ItemEntity>?>
     )
 
     private suspend fun loadVisibleLists(
@@ -88,7 +95,7 @@ internal class ListWorkspace(
         return LoadedLists(
             lists = loadedLists,
             items = loadedLists.associate { list ->
-                list.id to dao.loadEffectiveItems(
+                list.id to dao.loadAvailableItems(
                     list.id,
                     accountId
                 )
@@ -108,7 +115,14 @@ internal class ListWorkspace(
                 .filterNot { it in visibleIds }
                 .forEach { mutableItemsByList.remove(it) }
 
+            availableOnlineLists.clear()
+
             loaded.lists.forEach { list ->
+                if (list.onlineState != "LOCAL") {
+                    availableOnlineLists[list.id] =
+                        loaded.items[list.id] != null
+                }
+
                 val collection =
                     mutableItemsByList.getOrPut(list.id) {
                         mutableStateListOf<ItemEntity>()
@@ -335,7 +349,7 @@ internal class ListWorkspace(
     fun publishRefreshedList(
         accountId: String,
         refreshedList: ListEntity,
-        refreshedItems: List<ItemEntity>,
+        refreshedItems: List<ItemEntity>?,
         transactionState: ItemTransactionState
     ) {
         if (authRepository.currentUserId() != accountId) {
@@ -370,9 +384,12 @@ internal class ListWorkspace(
                 onlineState = existing.onlineState
             )
 
+            availableOnlineLists[refreshedList.id] =
+                refreshedItems != null
+
             itemsByList[refreshedList.id]?.apply {
                 clear()
-                addAll(refreshedItems)
+                addAll(refreshedItems.orEmpty())
             }
         }
     }
@@ -395,6 +412,8 @@ internal class ListWorkspace(
 
         Snapshot.withMutableSnapshot {
             mutableLists[index] = list
+
+            availableOnlineLists[list.id] = true
 
             mutableItemsByList[list.id] =
                 mutableStateListOf<ItemEntity>().apply {
@@ -430,6 +449,7 @@ internal class ListWorkspace(
 
         Snapshot.withMutableSnapshot {
             mutableItemsByList.remove(listId)
+            availableOnlineLists.remove(listId)
 
             if (deleteIndex >= 0) {
                 mutableLists.removeAt(deleteIndex)
@@ -503,6 +523,8 @@ internal class ListWorkspace(
 
             mutableLists.clear()
             mutableLists.addAll(localLists)
+
+            availableOnlineLists.clear()
 
             itemsByList.keys
                 .filterNot { it in localIds }

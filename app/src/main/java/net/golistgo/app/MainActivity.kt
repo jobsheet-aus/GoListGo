@@ -3002,6 +3002,8 @@ private fun GoListGoApp(
 
                     if (items != null) {
                         ListScreen(
+                            contentsAvailable =
+                                listWorkspace.contentsAvailable(list),
                             listId = list.id,
                             kind = kind,
                             onlineState = list.onlineState,
