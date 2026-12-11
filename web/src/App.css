@@ -1020,3 +1020,19 @@
 .workspace-content .item-row.reorder-target {
   background-color: #e1eff5;
 }
+
+
+/* Stable list appearance during mutations. */
+.workspace-content .item-rows {
+  position: relative;
+}
+
+/* Preserve the visible list while writes are outstanding.
+   Controls remain functionally disabled. */
+.workspace-shell .item-row > button:disabled,
+.workspace-shell .item-row .drag-handle:disabled,
+.workspace-shell .item-row .action-menu-trigger:disabled,
+.workspace-shell .item-heading-row .item-check-button:disabled {
+  opacity: 1;
+  cursor: default;
+}

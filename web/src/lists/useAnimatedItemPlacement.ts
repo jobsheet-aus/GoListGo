@@ -1,10 +1,19 @@
 import { useLayoutEffect, useRef } from 'react'
 
-const ITEM_MOVEMENT_MS = 300
+const ITEM_MOVEMENT_MS = 450
 
 type Position = {
   top: number
+  group: string
   element: HTMLElement
+}
+
+function verticalTranslation(element: HTMLElement): number {
+  const transform = getComputedStyle(element).transform
+
+  if (transform === 'none') return 0
+
+  return new DOMMatrixReadOnly(transform).m42
 }
 
 export function useAnimatedItemPlacement() {
@@ -32,13 +41,8 @@ export function useAnimatedItemPlacement() {
       return
     }
 
-    const reducedMotion = window.matchMedia(
-      '(prefers-reduced-motion: reduce)',
-    ).matches
-
     const previous = previousPositions.current
     const next = new Map<string, Position>()
-    const containerTop = container.getBoundingClientRect().top
 
     const rows = Array.from(
       container.querySelectorAll<HTMLElement>(
@@ -46,27 +50,23 @@ export function useAnimatedItemPlacement() {
       ),
     )
 
-    // Cancel only animations owned by this hook.
+    // offsetTop describes the actual layout position,
+    // independently of any running transform animation.
     for (const row of rows) {
       const id = row.dataset.reorderId
 
       if (!id) continue
 
-      const animation = running.get(id)
-
-      if (animation) {
-        animation.cancel()
-        running.delete(id)
-      }
-
       next.set(id, {
-        top: row.getBoundingClientRect().top - containerTop,
+        top: row.offsetTop,
+        group: row.dataset.reorderGroup ?? '',
         element: row,
       })
     }
 
     previousPositions.current = next
 
+    // Remove animations belonging to deleted items.
     for (const [id, animation] of running) {
       if (!next.has(id)) {
         animation.cancel()
@@ -74,7 +74,19 @@ export function useAnimatedItemPlacement() {
       }
     }
 
-    if (reducedMotion || typeof Element.prototype.animate !== 'function') {
+    const reducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    ).matches
+
+    if (
+      reducedMotion ||
+      typeof Element.prototype.animate !== 'function'
+    ) {
+      for (const animation of running.values()) {
+        animation.cancel()
+      }
+
+      running.clear()
       return
     }
 
@@ -85,32 +97,76 @@ export function useAnimatedItemPlacement() {
       previousOrder.length !== nextOrder.length ||
       previousOrder.some((id, index) => id !== nextOrder[index])
 
+    // Unrelated React renders must not interrupt movement.
     if (!orderChanged) return
 
+    const movements = []
+
+    // Read current animation positions before changing anything.
     for (const [id, position] of next) {
       const old = previous.get(id)
 
       if (!old || old.element !== position.element) continue
 
-      const displacement = old.top - position.top
+      const animation = running.get(id)
+
+      const translation = animation
+        ? verticalTranslation(position.element)
+        : 0
+
+      const displacement =
+        old.top + translation - position.top
+
+      movements.push({
+        id,
+        position,
+        animation,
+        displacement,
+        completionChanged: old.group !== position.group,
+      })
+    }
+
+    // Retarget movement smoothly if the order changes again
+    // before an earlier animation has completed.
+    for (const movement of movements) {
+      const {
+        id,
+        position,
+        animation,
+        displacement,
+        completionChanged,
+      } = movement
+
+      if (animation) {
+        animation.cancel()
+        running.delete(id)
+      }
 
       if (Math.abs(displacement) < 1) continue
 
-      const animation = position.element.animate(
+      const layer = completionChanged ? '2' : '1'
+
+      const nextAnimation = position.element.animate(
         [
-          { transform: `translateY(${displacement}px)` },
-          { transform: 'translateY(0)' },
+          {
+            transform: `translateY(${displacement}px)`,
+            zIndex: layer,
+          },
+          {
+            transform: 'translateY(0)',
+            zIndex: layer,
+          },
         ],
         {
           duration: ITEM_MOVEMENT_MS,
-          easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)',
+          easing: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
         },
       )
 
-      running.set(id, animation)
+      running.set(id, nextAnimation)
 
-      animation.onfinish = () => {
-        if (running.get(id) === animation) {
+      nextAnimation.onfinish = () => {
+        if (running.get(id) === nextAnimation) {
           running.delete(id)
         }
       }
@@ -119,6 +175,7 @@ export function useAnimatedItemPlacement() {
 
   useLayoutEffect(() => {
     const running = animations.current
+    const positions = previousPositions.current
 
     return () => {
       for (const animation of running.values()) {
@@ -126,6 +183,7 @@ export function useAnimatedItemPlacement() {
       }
 
       running.clear()
+      positions.clear()
     }
   }, [])
 
