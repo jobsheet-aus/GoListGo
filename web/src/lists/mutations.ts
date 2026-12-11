@@ -114,6 +114,39 @@ export function deleteItem(id: string) {
   })
 }
 
+export async function deleteSelectedItems(
+  items: OnlineItemSnapshot[],
+  isCurrentAccount: () => boolean,
+) {
+  const ids = [...new Set(
+    items
+      .filter(item => item.completed && item.deleted_at === null)
+      .map(item => item.id),
+  )]
+
+  let confirmed = 0
+
+  for (const id of ids) {
+    if (!isCurrentAccount()) break
+
+    try {
+      const result = await deleteItem(id)
+
+      if (!result.error) {
+        confirmed += 1
+      }
+    } catch {
+      // An uncertain request must not be reported as confirmed.
+      // The caller refreshes the authoritative list snapshot.
+    }
+  }
+
+  return {
+    requested: ids.length,
+    confirmed,
+  }
+}
+
 export function deleteAllItems(id: string) {
   return supabase.rpc('delete_all_online_items', {
     target_list_id: id, target_origin_client_id: browserClientInstanceId,

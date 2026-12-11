@@ -660,6 +660,67 @@ function App() {
     })
   }
 
+  async function deleteSelectedOnlineItems() {
+    const list = selectedSnapshot?.list
+
+    const items = (selectedSnapshot?.items ?? []).filter(
+      item => item.deleted_at === null && item.completed,
+    )
+
+    if (
+      !session ||
+      !list ||
+      !items.length ||
+      mutationGate.current.isBusy()
+    ) return
+
+    const accountId = session.user.id
+    const generation = getAccountGeneration()
+
+    if (!isCurrentAccount(accountId, generation)) return
+
+    const noun = items.length === 1 ? 'item' : 'items'
+
+    if (!window.confirm(
+      `Delete ${items.length} selected ${noun} from "${list.name}"?`
+    )) return
+
+    let confirmed = 0
+
+    await runMutation(
+      'Could not delete selected items',
+      async () => {
+        const result = await mutations.deleteSelectedItems(
+          items,
+          () => isCurrentAccount(accountId, generation),
+        )
+
+        confirmed = result.confirmed
+
+        // Refresh even when some requests could not be confirmed.
+        return { error: null }
+      },
+      async isCurrent => {
+        cancelEditingItem()
+        await openOnlineList(list.id, true)
+
+        if (!isCurrent()) return
+
+        if (confirmed === items.length) {
+          setMessage(feedback(
+            `${confirmed} ${noun} deleted`,
+            'success',
+          ))
+        } else {
+          setMessage(feedback(
+            `Confirmed deletion of ${confirmed} of ${items.length} selected items. Check the refreshed list`,
+            'warning',
+          ))
+        }
+      },
+    )
+  }
+
   async function deleteAllOnlineItems() {
     const list = selectedSnapshot?.list
     const items = (selectedSnapshot?.items ?? []).filter(item => item.deleted_at === null)
@@ -860,6 +921,7 @@ function App() {
     } else {
       workspace = (
       <OpenList
+        key={`${session.user.id}:${accountEpoch}:${list.id}`}
         selectedSnapshot={{ ...selectedSnapshot, list: selectedSnapshot.list }}
         onlineLists={onlineLists}
 
@@ -892,6 +954,7 @@ function App() {
         undoBulkCompletion={undoBulkCompletion}
         dismissCompletionUndo={() => setCompletionUndo(null)}
         reorderOnlineItems={reorderOnlineItems}
+        deleteSelectedOnlineItems={deleteSelectedOnlineItems}
         deleteAllOnlineItems={deleteAllOnlineItems}
         isMutationBusy={() => mutationGate.current.isBusy()}
         editingItemId={editingItemId}

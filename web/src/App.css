@@ -1010,3 +1010,13 @@
     padding-bottom: max(1.5rem, 16svh);
   }
 }
+
+
+/* Keep moving list items visually distinct during placement animation. */
+.workspace-content .item-row {
+  background-color: #fff;
+}
+
+.workspace-content .item-row.reorder-target {
+  background-color: #e1eff5;
+}

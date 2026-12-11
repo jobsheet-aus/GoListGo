@@ -6,6 +6,7 @@ import type { OnlineList, OnlineItemSnapshot, OnlineListSnapshot, ListSyncSnapsh
 import { listKindLabel } from './listKindLabel'
 import { ActionMenu } from '../components/ActionMenu'
 import { DragHandle } from '../components/DragHandle'
+import { useAnimatedItemPlacement } from './useAnimatedItemPlacement'
 
 type OpenListProps = {
   selectedSnapshot: ListSyncSnapshot & { list: OnlineListSnapshot }
@@ -34,6 +35,7 @@ type OpenListProps = {
   undoBulkCompletion: () => Promise<void>
   dismissCompletionUndo: () => void
   reorderOnlineItems: (movedId: string, targetId: string) => Promise<void>
+  deleteSelectedOnlineItems: () => Promise<void>
   deleteAllOnlineItems: () => Promise<void>
   isMutationBusy: () => boolean
   editingItemId: string | null
@@ -78,6 +80,7 @@ export function OpenList({
   undoBulkCompletion,
   dismissCompletionUndo,
   reorderOnlineItems,
+  deleteSelectedOnlineItems,
   deleteAllOnlineItems,
   isMutationBusy,
   editingItemId,
@@ -121,6 +124,8 @@ export function OpenList({
         return left.created_at.localeCompare(right.created_at) ||
           left.id.localeCompare(right.id)
       })
+
+  const itemRowsRef = useAnimatedItemPlacement()
 
   const itemCount = activeItems.length
 
@@ -239,6 +244,12 @@ export function OpenList({
                   label: 'Uncheck all',
                   disabled: !hasCompletedItems,
                   onSelect: () => void setAllItemsCompleted(false),
+                },
+                {
+                  label: 'Delete selected',
+                  disabled: !hasCompletedItems,
+                  destructive: true,
+                  onSelect: () => void deleteSelectedOnlineItems(),
                 },
                 {
                   label: 'Clear list',
@@ -379,7 +390,7 @@ export function OpenList({
             No items
           </p>
         ) : (
-          <div className="item-rows">
+          <div className="item-rows" ref={itemRowsRef}>
             {activeItems.map((item) => (
               <div
                 key={item.id}
